@@ -29,7 +29,21 @@ export default {
      const result=await env.DB.prepare(sql).bind(mode,track).all();return reply({runs:Array.isArray(result?.results)?result.results:[]});
     }
     if(Number(request.headers.get('content-length')||0)>4096)return reply({error:'请求过大'},413);
-    const raw=await request.text();if(raw.length>4096||new TextEncoder().encode(raw).length>4096)return reply({error:'请求过大'},413);
+    let raw='';
+    if(request.body&&typeof request.body.getReader==='function'){
+     const reader=request.body.getReader(),chunks=[];let total=0;
+     while(true){
+      const {done,value}=await reader.read();if(done)break;
+      const bytes=value instanceof Uint8Array?value:new Uint8Array(value);
+      total+=bytes.byteLength;
+      if(total>4096){try{await reader.cancel()}catch{}return reply({error:'请求过大'},413)}
+      chunks.push(bytes);
+     }
+     const merged=new Uint8Array(total);let off=0;for(const c of chunks){merged.set(c,off);off+=c.byteLength}
+     raw=new TextDecoder().decode(merged);
+    }else{
+     raw=await request.text();if(raw.length>4096||new TextEncoder().encode(raw).length>4096)return reply({error:'请求过大'},413);
+    }
     let r;try{r=JSON.parse(raw)}catch{return reply({error:'请求体必须为有效 JSON'},400)}
     if(!r||typeof r!=='object'||Array.isArray(r))return reply({error:'成绩格式无效'},400);
     if(r.roadDriving||r.drivingRevision!==undefined||r.dnf||(r.origin!==undefined&&r.origin!=='player'))return reply({error:'公路记录、自动试驾或未完赛成绩不参与在线榜单'},400);

@@ -183,9 +183,23 @@ test('Worker /api/leaderboard rejects malformed/out-of-bounds/road payloads with
    assert.equal(res.status,400,`body ${badBody} must return 400`);
   }
 
-  // Oversized payload > 4096 bytes returns 413:
+  // Oversized payload > 4096 bytes returns 413 (both Content-Length and chunked stream without Content-Length):
   const huge=JSON.stringify({mode:'circuit',track:'coast-reborn',seed:1,distance:1000,timeMs:50000,score:100,name:'x'.repeat(5000)});
   assert.equal((await h.json('/api/leaderboard',{method:'POST',headers:{'content-type':'application/json'},body:huge})).status,413);
+  let pulledChunks=0,streamCancelled=false;
+  const enc=new TextEncoder();
+  const oversizedStream=new ReadableStream({
+   pull(controller){
+    pulledChunks++;
+    if(pulledChunks<=3)controller.enqueue(enc.encode('x'.repeat(2500)));
+    else controller.close();
+   },
+   cancel(){streamCancelled=true;}
+  });
+  const streamRes=await worker.fetch(new Request('https://star.test/api/leaderboard',{method:'POST',headers:{'content-type':'application/json'},body:oversizedStream,duplex:'half'}),{DB:h.DB});
+  assert.equal(streamRes.status,413,'chunked stream without Content-Length aborts with 413 once >4096 bytes arrive');
+  assert.equal(pulledChunks,2,'stream reader stops immediately on the chunk that exceeds 4096 bytes without draining chunk 3');
+  assert.equal(streamCancelled,true,'oversized request body stream is cancelled promptly');
 
   // GET validation: unknown mode or unknown/road track returns 400; valid endless with UI track succeeds:
   assert.equal((await h.json('/api/leaderboard?mode=road&track=coast-reborn')).status,400);

@@ -17,32 +17,24 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
  function gradientEnvironment(){
   if(typeof document==='undefined')return null;
   try{
-   const surface=document.createElement('canvas');surface.width=64;surface.height=32;
+   const surface=document.createElement('canvas');surface.width=128;surface.height=64;
    const ctx=surface.getContext('2d');if(!ctx)return null;
-   const g=ctx.createLinearGradient(0,0,0,32);
-   g.addColorStop(0,'#7db9ea');g.addColorStop(.42,'#d7eefc');g.addColorStop(.52,'#fff3dc');g.addColorStop(.60,'#7ec1cf');g.addColorStop(1,'#c7b089');
-   ctx.fillStyle=g;ctx.fillRect(0,0,64,32);
-   ctx.fillStyle='rgba(255,248,225,.55)';ctx.beginPath();ctx.arc(18,11,5,0,Math.PI*2);ctx.fill();
+   const gradient=ctx.createLinearGradient(0,0,0,64);
+   gradient.addColorStop(0,'#5ea9df');gradient.addColorStop(.34,'#a9dcf6');gradient.addColorStop(.52,'#fff3df');gradient.addColorStop(.64,'#efd6ad');gradient.addColorStop(1,'#7f9274');
+   ctx.fillStyle=gradient;ctx.fillRect(0,0,128,64);
+   const glow=ctx.createRadialGradient(30,27,2,30,27,25);
+   glow.addColorStop(0,'rgba(255,248,219,.95)');glow.addColorStop(1,'rgba(255,248,219,0)');
+   ctx.fillStyle=glow;ctx.fillRect(0,0,128,64);
    const texture=new THREE.CanvasTexture(surface);texture.mapping=THREE.EquirectangularReflectionMapping;texture.colorSpace=THREE.SRGBColorSpace;texture.needsUpdate=true;return texture;
   }catch{return null}
  }
- const rawEnvironment=gradientEnvironment();
- let pmremEnvironment=null;
- if(rawEnvironment&&typeof renderer.getRenderTarget==='function'&&typeof THREE.PMREMGenerator==='function'){
-  try{
-   const pmrem=new THREE.PMREMGenerator(renderer);
-   pmremEnvironment=pmrem.fromEquirectangular(rawEnvironment).texture;
-   pmrem.dispose();rawEnvironment.dispose();
-  }catch{pmremEnvironment=null;}
- }
- const environment=pmremEnvironment||rawEnvironment;
+ const environment=gradientEnvironment();
  if(environment){scene.environment=environment;scene.environmentIntensity=.62;}
  const camera=new THREE.PerspectiveCamera(62,1,.4,850);
  const hemi=new THREE.HemisphereLight('#dff1ff','#e3c79b',hemisphereIntensity);
- const sun=new THREE.DirectionalLight('#fff3df',shading==='standard'?2.38:2.35);
- sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);Object.assign(sun.shadow.camera,{left:-38,right:38,top:28,bottom:-28,near:2,far:168});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00025;sun.shadow.normalBias=.035;sun.shadow.radius=2.4;sun.position.set(-30,60,25);
- const fill=new THREE.DirectionalLight('#bfe3ff',.36);fill.castShadow=false;fill.position.set(24,36,-18);
- scene.add(hemi,sun,sun.target,fill,fill.target);
+ const sun=new THREE.DirectionalLight('#fff3df',shading==='standard'?2.45:2.4);
+ sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-36,right:36,top:26,bottom:-26,near:2,far:165});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00025;sun.shadow.normalBias=.035;sun.shadow.radius=2.6;sun.position.set(-30,60,25);
+ scene.add(hemi,sun,sun.target);
  const tones=shading==='toon'?new THREE.DataTexture(new Uint8Array([95,145,195,245]),4,1,THREE.RedFormat):null;if(tones){tones.minFilter=THREE.NearestFilter;tones.magFilter=THREE.NearestFilter;tones.needsUpdate=true;}
  const batches=new Map(),materials=new Map(),geometries=new Map(),groupPool=new Map(),activeGroups=[];
  const stripeTextures=new Map(),lightForward=new THREE.Vector3(),lightLeft=new THREE.Vector3(),worldUp=new THREE.Vector3(0,1,0),lookTarget=new THREE.Vector3(),lastShadowPos=new THREE.Vector3(Infinity,Infinity,Infinity);
@@ -77,20 +69,18 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
  function stripeTexture(mesh){
   if(!mesh.stripeTexture)return null;
   const key=mesh.stripeTexture.join('|')+'|'+(mesh.stripePattern||'vertical');if(stripeTextures.has(key))return stripeTextures.get(key);
-  if(typeof document==='undefined')return null;
+  if(typeof document==='undefined'){stripeTextures.set(key,null);return null}
   try{
    const surface=document.createElement('canvas');surface.width=256;surface.height=64;
-   const ctx=surface.getContext('2d');if(!ctx)return null;
+   const ctx=surface.getContext('2d');if(!ctx)throw Error('2d unavailable');
    ctx.fillStyle=mesh.stripeTexture[0];ctx.fillRect(0,0,256,64);
    ctx.fillStyle=mesh.stripeTexture[1];
    if(mesh.stripePattern==='diagonal'){
     ctx.save();ctx.translate(0,32);ctx.rotate(-Math.PI/4);
     for(let i=-5;i<10;i++)ctx.fillRect(i*54-12,-96,27,192);
     ctx.restore();
-   }else{
-    for(let i=0;i<4;i++){ctx.fillRect(i*64,0,32,64);ctx.fillStyle='rgba(0,0,0,.06)';ctx.fillRect(i*64+30,0,4,64);ctx.fillStyle=mesh.stripeTexture[1];}
-   }
-   const texture=new THREE.CanvasTexture(surface);texture.wrapS=THREE.RepeatWrapping;texture.wrapT=THREE.RepeatWrapping;texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;texture.needsUpdate=true;
+   }else for(let i=0;i<4;i++)ctx.fillRect(i*64,0,32,64);
+   const texture=new THREE.CanvasTexture(surface);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=THREE.RepeatWrapping;texture.wrapT=THREE.RepeatWrapping;texture.anisotropy=4;texture.needsUpdate=true;
    stripeTextures.set(key,texture);return texture;
   }catch{stripeTextures.set(key,null);return null}
  }
@@ -98,19 +88,41 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
  function foamTexture(mesh){
   if(!mesh.foamTexture)return null;
   const key='foam'+(mesh.foamVariant||'');if(stripeTextures.has(key))return stripeTextures.get(key);
-  if(typeof document==='undefined')return null;
+  if(typeof document==='undefined'){stripeTextures.set(key,null);return null}
   try{
-   const surface=document.createElement('canvas');surface.width=256;surface.height=128;
-   const ctx=surface.getContext('2d');if(!ctx)return null;
-   ctx.clearRect(0,0,256,128);
-   const line=(y,w,alpha,amp,phase)=>{ctx.strokeStyle=`rgba(255,255,255,${alpha})`;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();for(let x=0;x<=256;x+=8){const yy=y+Math.sin(x/256*Math.PI*2*2+phase)*amp+Math.sin(x/256*Math.PI*2*5+phase*1.7)*(amp*.35);x?ctx.lineTo(x,yy):ctx.moveTo(x,yy)}ctx.stroke()};
-   line(26,11,.78,5,.4);line(62,7,.48,6,2.1);line(98,4.5,.28,5,4.0);
-   ctx.globalCompositeOperation='destination-out';
-   for(const [x,y,r,a] of [[44,24,16,.55],[128,28,22,.42],[214,25,15,.5],[82,64,24,.62],[182,60,26,.58],[36,98,28,.7],[150,96,30,.66]]){const g=ctx.createRadialGradient(x,y,1,x,y,r);g.addColorStop(0,`rgba(0,0,0,${a})`);g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
-   ctx.globalCompositeOperation='source-over';
-   const texture=new THREE.CanvasTexture(surface);texture.wrapS=THREE.RepeatWrapping;texture.wrapT=THREE.RepeatWrapping;texture.colorSpace=THREE.SRGBColorSpace;texture.needsUpdate=true;
+   const surface=document.createElement('canvas');surface.width=256;surface.height=256;
+   const ctx=surface.getContext('2d');if(!ctx)throw Error('2d unavailable');
+   ctx.clearRect(0,0,256,256);ctx.lineCap='round';ctx.strokeStyle='#f7ffff';
+   const arcs=[[-24,188,142,192,86],[36,142,178,118,58],[126,226,244,198,74],[188,86,318,116,64],[-38,64,88,40,52],[172,232,282,244,44]];
+   for(let i=0;i<arcs.length;i++){const [x0,y0,x1,y1,r]=arcs[i];ctx.globalAlpha=i%3===0?.78:.5;ctx.lineWidth=i%2===0?15:10;ctx.beginPath();ctx.moveTo(x0,y0);ctx.quadraticCurveTo((x0+x1)*.5,y0-r,x1,y1);ctx.stroke()}
+   ctx.globalAlpha=.34;ctx.lineWidth=5;for(let i=0;i<4;i++){const x=24+i*64;ctx.beginPath();ctx.moveTo(x,250);ctx.quadraticCurveTo(x+22,216,x+46,250);ctx.stroke()}
+   const texture=new THREE.CanvasTexture(surface);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=THREE.RepeatWrapping;texture.wrapT=THREE.RepeatWrapping;texture.anisotropy=4;texture.needsUpdate=true;
    stripeTextures.set(key,texture);return texture;
   }catch{stripeTextures.set(key,null);return null}
+ }
+
+ function roadSurfaceY(list,kx,ky,kz){
+  let bestY=Infinity;
+  for(let r=0;r<list.length;r++){
+   const rd=list[r],rm=rd.mesh;
+   if(rm.role!=='road')continue;
+   const t=rd.m,tx=t[12],ty=t[13],tz=t[14],cdx=tx-kx,cdz=tz-kz;
+   if(cdx*cdx+cdz*cdz>3136)continue;
+   const data=rm.sourceData,idx=rm.sourceIndices;
+   for(let j=0;j+2<idx.length;j+=3){
+    const a=idx[j]*10,b=idx[j+1]*10,c=idx[j+2]*10;
+    if(data[a+4]+data[b+4]+data[c+4]<2.1)continue;
+    const ax=tx+data[a],az=tz+data[a+2],bx=tx+data[b],bz=tz+data[b+2],cx=tx+data[c],cz=tz+data[c+2];
+    if(kx<Math.min(ax,bx,cx)-.08||kx>Math.max(ax,bx,cx)+.08||kz<Math.min(az,bz,cz)-.08||kz>Math.max(az,bz,cz)+.08)continue;
+    const det=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz);
+    if(Math.abs(det)<1e-6)continue;
+    const u=((bz-cz)*(kx-cx)+(cx-bx)*(kz-cz))/det,v=((cz-az)*(kx-cx)+(ax-cx)*(kz-cz))/det,w=1-u-v;
+    if(u<-.03||v<-.03||w<-.03)continue;
+    const ry=ty+u*data[a+1]+v*data[b+1]+w*data[c+1];
+    if(ry<=ky+.25&&ry<bestY)bestY=ry;
+   }
+  }
+  return bestY<Infinity?bestY:ky;
  }
 
  function meshRoughness(mesh){
@@ -219,8 +231,7 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
   const origin=!capture&&Array.isArray(view?.origin)?view.origin:null;
   const ox=origin?origin[0]:0,oy=origin?origin[1]:0,oz=origin?origin[2]:0;
   const highView=Math.abs(view.eye[1])>45,isLow=quality==='low',isMed=quality==='medium',isHigh=!isLow&&!isMed;
-  // Multi-tier lighting & environment policy.
-  fill.visible=isHigh;
+  // Multi-tier lighting & environment policy (high tier matches baseline coast-island-v1 palette & lighting).
   if(environment){
    const wantEnv=isLow?null:environment,wantEnvInt=isLow?0:isMed?.45:.62;
    if(scene.environment!==wantEnv)scene.environment=wantEnv;
@@ -233,19 +244,15 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
   lightLeft.crossVectors(worldUp,lightForward);if(lightLeft.lengthSq()<1e-6)lightLeft.set(1,0,0);else lightLeft.normalize();
   sun.position.copy(camera.position).addScaledVector(lightLeft,34).addScaledVector(lightForward,30).addScaledVector(worldUp,62);
   sun.target.position.copy(camera.position).addScaledVector(lightForward,10);sun.target.updateMatrixWorld();
-  if(isHigh){
-   fill.position.copy(camera.position).addScaledVector(lightLeft,-28).addScaledVector(lightForward,-18).addScaledVector(worldUp,36);
-   fill.target.position.copy(camera.position);fill.target.updateMatrixWorld();
-  }
 
-  // Multi-tier shadow frustum, map size (1536 on high, 1024 on medium, off on low) & update cadence.
+  // Multi-tier shadow frustum, map size (2048 on high, 1024 on medium, off on low) & update cadence.
   if(!isLow){
-   const wantMap=isMed?1024:1536;
+   const wantMap=isMed?1024:2048;
    if(sun.shadow.mapSize.x!==wantMap){
     sun.shadow.mapSize.set(wantMap,wantMap);
     if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}
    }
-   sun.shadow.radius=isMed?1.6:2.4;
+   sun.shadow.radius=isMed?1.6:2.6;
    const shadowHalfW=highView?(isMed?96:112):(isMed?30:38),shadowHalfH=highView?(isMed?70:82):(isMed?22:28),shadowFar=highView?(isMed?240:280):(isMed?132:168);
    const shadowCamera=sun.shadow.camera;
    if(shadowCamera.right!==shadowHalfW||shadowCamera.top!==shadowHalfH||shadowCamera.far!==shadowFar){
@@ -287,10 +294,12 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
     const m=d.m,fl=Math.hypot(m[0],m[1],m[2])||1,fx=m[0]/fl,fy=m[1]/fl,fz=m[2]/fl;
     let zx=-fz,zz=fx,zl=Math.hypot(zx,zz);if(zl<1e-5){zx=0;zz=1;zl=1;}zx/=zl;zz/=zl;
     const yx=-zz*fy,yy=zz*fx-zx*fz,yz=zx*fy,o=shadowCount*16;
-    shadowArr[o]=fx;shadowArr[o+1]=fy;shadowArr[o+2]=fz;shadowArr[o+3]=0;
+    const baseY=roadSurfaceY(list,m[12],m[13],m[14]),jumpH=Math.max(0,m[13]-baseY);
+    const sc=jumpH>.08?Math.max(.52,1/(1+(jumpH-.06)*.32)):1;
+    shadowArr[o]=fx*sc;shadowArr[o+1]=fy*sc;shadowArr[o+2]=fz*sc;shadowArr[o+3]=0;
     shadowArr[o+4]=yx;shadowArr[o+5]=yy;shadowArr[o+6]=yz;shadowArr[o+7]=0;
-    shadowArr[o+8]=zx;shadowArr[o+9]=0;shadowArr[o+10]=zz;shadowArr[o+11]=0;
-    shadowArr[o+12]=m[12]+yx*.024;shadowArr[o+13]=m[13]+yy*.024;shadowArr[o+14]=m[14]+yz*.024;shadowArr[o+15]=1;
+    shadowArr[o+8]=zx*sc;shadowArr[o+9]=0;shadowArr[o+10]=zz*sc;shadowArr[o+11]=0;
+    shadowArr[o+12]=m[12]+yx*.024;shadowArr[o+13]=baseY+yy*.024;shadowArr[o+14]=m[14]+yz*.024;shadowArr[o+15]=1;
     shadowCount++;
    }
    const role=mesh.role;

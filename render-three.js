@@ -40,6 +40,29 @@ export function createThreeBackend(canvas,{shading='toon',hemisphereIntensity=2.
   for(let i=0;i<count;i++){const dx=sphereCx[i]-mx,dy=sphereCy[i]-my,dz=sphereCz[i]-mz,d=Math.hypot(dx,dy,dz)+sphereR[i];if(d>radius)radius=d;}
   batch.boundingSphere.center.set(mx,my,mz);batch.boundingSphere.radius=radius;
  }
+ function roadSurfaceY(list,kx,ky,kz){
+  let bestY=Infinity;
+  for(let r=0;r<list.length;r++){
+   const rd=list[r],rm=rd.mesh;
+   if(rm.role!=='road')continue;
+   const t=rd.m,tx=t[12],ty=t[13],tz=t[14],cdx=tx-kx,cdz=tz-kz;
+   if(cdx*cdx+cdz*cdz>3136)continue;
+   const data=rm.sourceData,idx=rm.sourceIndices;
+   for(let j=0;j+2<idx.length;j+=3){
+    const a=idx[j]*10,b=idx[j+1]*10,c=idx[j+2]*10;
+    if(data[a+4]+data[b+4]+data[c+4]<2.1)continue;
+    const ax=tx+data[a],az=tz+data[a+2],bx=tx+data[b],bz=tz+data[b+2],cx=tx+data[c],cz=tz+data[c+2];
+    if(kx<Math.min(ax,bx,cx)-.08||kx>Math.max(ax,bx,cx)+.08||kz<Math.min(az,bz,cz)-.08||kz>Math.max(az,bz,cz)+.08)continue;
+    const det=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz);
+    if(Math.abs(det)<1e-6)continue;
+    const u=((bz-cz)*(kx-cx)+(cx-bx)*(kz-cz))/det,v=((cz-az)*(kx-cx)+(ax-cx)*(kz-cz))/det,w=1-u-v;
+    if(u<-.03||v<-.03||w<-.03)continue;
+    const ry=ty+u*data[a+1]+v*data[b+1]+w*data[c+1];
+    if(ry<=ky+.25&&ry<bestY)bestY=ry;
+   }
+  }
+  return bestY<Infinity?bestY:ky;
+ }
  const sky=new THREE.Mesh(new THREE.SphereGeometry(650,16,8),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{top:{value:new THREE.Color('#8fbee6')},bottom:{value:new THREE.Color('#f0e8f0')}},vertexShader:'varying vec3 vDirection;void main(){vDirection=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'varying vec3 vDirection;uniform vec3 top,bottom;void main(){float h=smoothstep(-.05,.8,normalize(vDirection).y);gl_FragColor=vec4(mix(bottom,top,h),1.0);}'}));sky.renderOrder=-100;scene.add(sky);
  const contactShadow=(()=>{
   const size=64,hx=1.92,hz=1.24,rgba=new Uint8Array(size*size*4);
@@ -122,10 +145,12 @@ export function createThreeBackend(canvas,{shading='toon',hemisphereIntensity=2.
     const m=d.m,fl=Math.hypot(m[0],m[1],m[2])||1,fx=m[0]/fl,fy=m[1]/fl,fz=m[2]/fl;
     let zx=-fz,zz=fx,zl=Math.hypot(zx,zz);if(zl<1e-5){zx=0;zz=1;zl=1;}zx/=zl;zz/=zl;
     const yx=-zz*fy,yy=zz*fx-zx*fz,yz=zx*fy,o=shadowCount*16;
-    shadowArr[o]=fx;shadowArr[o+1]=fy;shadowArr[o+2]=fz;shadowArr[o+3]=0;
+    const baseY=roadSurfaceY(list,m[12],m[13],m[14]),jumpH=Math.max(0,m[13]-baseY);
+    const sc=jumpH>.08?Math.max(.52,1/(1+(jumpH-.06)*.32)):1;
+    shadowArr[o]=fx*sc;shadowArr[o+1]=fy*sc;shadowArr[o+2]=fz*sc;shadowArr[o+3]=0;
     shadowArr[o+4]=yx;shadowArr[o+5]=yy;shadowArr[o+6]=yz;shadowArr[o+7]=0;
-    shadowArr[o+8]=zx;shadowArr[o+9]=0;shadowArr[o+10]=zz;shadowArr[o+11]=0;
-    shadowArr[o+12]=m[12]+yx*.024;shadowArr[o+13]=m[13]+yy*.024;shadowArr[o+14]=m[14]+yz*.024;shadowArr[o+15]=1;
+    shadowArr[o+8]=zx*sc;shadowArr[o+9]=0;shadowArr[o+10]=zz*sc;shadowArr[o+11]=0;
+    shadowArr[o+12]=m[12]+yx*.024;shadowArr[o+13]=baseY+yy*.024;shadowArr[o+14]=m[14]+yz*.024;shadowArr[o+15]=1;
     shadowCount++;
    }
    const g=geometry(mesh,d.tint),opacity=d.opacity??1,effShadow=!isLow&&Boolean(d.shadow),key=g.id+':'+(effShadow?1:0)+':'+opacity;

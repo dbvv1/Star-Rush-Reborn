@@ -180,6 +180,26 @@ test('failed-upshift latch prevents high <-> medium oscillation until real caden
     tier = gov.update('auto', now, 1120, 630, 1.5);
   }
   assert.equal(tier, 'high', '>=10% frame cadence improvement re-arms recovery');
+
+  // Step 6: Once the upper tier sustains a full healthy window (>=upSustainFrames <= down thresholds),
+  // the upshift trial disarms so a much later transient overload downshift does NOT falsely latch!
+  for (let i = 0; i < 150; i++) {
+    now += 16.6;
+    tier = gov.update('auto', now, 1120, 630, 1.5);
+  }
+  assert.equal(tier, 'high');
+  for (let i = 0; i < 120; i++) {
+    now += 31;
+    tier = gov.update('auto', now, 1120, 630, 1.5);
+    if (tier === 'medium') break;
+  }
+  assert.equal(tier, 'medium');
+  assert.equal(gov.snapshot().latched, false, 'sustained healthy upper-tier operation disarms stale trial before later downshifts');
+  for (let i = 0; i < 600; i++) {
+    now += 15.8;
+    tier = gov.update('auto', now, 1120, 630, 1.5);
+  }
+  assert.equal(tier, 'high', 'unlatched medium recovers normally at the same viewport size once healthy again');
 });
 
 test('visibilitychange backgrounding and >4000ms pause gaps reset sampling without false downshift', () => {

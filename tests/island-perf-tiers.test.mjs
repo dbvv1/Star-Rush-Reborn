@@ -84,8 +84,9 @@ const hooks = `window.__islandQA = {
   },
   setQuality(q) { settings.quality = q; },
   snapCamera() { cameraEye = null; cameraLook = null; cameraHeading = null; },
-  renderAt(sPos, now, dt = 1 / 60) {
+  renderAt(sPos, now, dt = 1 / 60, jumpHeight = 0) {
     player.s = sPos;
+    player.jump = jumpHeight;
     player.prevPose = null;
     player.speed = 40;
     player.vS = 40;
@@ -136,7 +137,7 @@ async function createIslandSession() {
   w.devicePixelRatio = 1.5;
   w.requestAnimationFrame = () => 1;
   w.fetch = async () => new Response(JSON.stringify({runs: []}));
-  const ctx2d = new Proxy({createLinearGradient: () => ({addColorStop() {}}), measureText: () => ({width: 10})}, {get: (o, k) => (k in o ? o[k] : () => {})});
+  const ctx2d = new Proxy({createLinearGradient: () => ({addColorStop() {}}), createRadialGradient: () => ({addColorStop() {}}), measureText: () => ({width: 10})}, {get: (o, k) => (k in o ? o[k] : () => {})});
   w.HTMLCanvasElement.prototype.getContext = t => (t === 'webgl2' ? {isContextLost: () => false} : ctx2d);
   Object.defineProperties(w.HTMLElement.prototype, {
     clientWidth: {get() { return 1280; }},
@@ -165,8 +166,8 @@ test('coast-island-v1 enforces monotonic tier budgets (high > medium > low), ded
 
     const backend = qa.threeBackend;
     const lights = backend.scene.children.filter(c => c.isDirectionalLight);
-    assert.equal(lights.length, 2, 'scene has primary sun key light + secondary sky/sea fill light');
-    const [sun, fill] = lights[0].castShadow ? [lights[0], lights[1]] : [lights[1], lights[0]];
+    assert.equal(lights.length, 1, 'scene preserves baseline single sun directional key light');
+    const sun = lights[0];
 
     const countRenderedByMesh = predicate => {
       const meshIds = new Set();
@@ -192,8 +193,8 @@ test('coast-island-v1 enforces monotonic tier budgets (high > medium > low), ded
       assert.equal(backend.renderer.pixelRatio, 1.5);
       assert.equal(backend.renderer.shadowMap.enabled, true);
       assert.equal(backend.contactShadow.visible, false, 'high tier uses real shadow map without contact decal');
-      assert.equal(sun.shadow.mapSize.x, 1536);
-      assert.equal(fill.visible, true);
+      assert.equal(sun.shadow.mapSize.x, 2048);
+      assert.equal(backend.scene.environmentIntensity, 0.62);
 
       const highRoadCount = countRenderedByMesh(m => m.role === 'road');
       const highGuideCount = countRenderedByMesh(m => m.role === 'guide');
@@ -214,7 +215,7 @@ test('coast-island-v1 enforces monotonic tier budgets (high > medium > low), ded
       assert.equal(backend.renderer.pixelRatio, 1.2);
       assert.equal(backend.renderer.shadowMap.enabled, true);
       assert.equal(sun.shadow.mapSize.x, 1024);
-      assert.equal(fill.visible, false);
+      assert.equal(backend.scene.environmentIntensity, 0.45);
       assert.equal(medStatsPair.shadowPasses, 1, 'medium throttles shadow pass to 1 update per 2 frames under <2.5m movement');
 
       const medRoadCount = countRenderedByMesh(m => m.role === 'road');
@@ -232,7 +233,12 @@ test('coast-island-v1 enforces monotonic tier budgets (high > medium > low), ded
       assert.equal(backend.renderer.shadowMap.enabled, false);
       assert.equal(backend.contactShadow.visible, true, 'low tier renders unlit procedural tire/chassis contact shadow');
       assert.ok(backend.contactShadow.count >= 1, 'low tier anchors player and visible AI karts onto asphalt');
-      assert.equal(fill.visible, false);
+      const groundShadowY = backend.contactShadow.instanceMatrix.array[13];
+      const groundShadowScale = Math.hypot(
+        backend.contactShadow.instanceMatrix.array[0],
+        backend.contactShadow.instanceMatrix.array[1],
+        backend.contactShadow.instanceMatrix.array[2],
+      );
       assert.equal(backend.scene.environment, null);
       assert.equal(lowStats.shadowPasses, 0);
       assert.equal(lowStats.shadowDraws, 0);
@@ -263,6 +269,18 @@ test('coast-island-v1 enforces monotonic tier budgets (high > medium > low), ded
         `drawCalls must strictly decrease high (${highRes.rs.drawCalls}) > medium (${medRes1.rs.drawCalls}) > low (${lowRes.rs.drawCalls}) at s=${station}`
       );
       assert.ok(highStats.shadowTris > medStats1.shadowTris && medStats1.shadowTris > lowStats.shadowTris);
+
+      // Verify airborne jump keeps Low-tier contact shadow projected onto the road surface instead of rising with chassis.
+      qa.renderAt(station, 1083.5, 1 / 60, 1.6);
+      const jumpShadowY = backend.contactShadow.instanceMatrix.array[13];
+      const jumpShadowScale = Math.hypot(
+        backend.contactShadow.instanceMatrix.array[0],
+        backend.contactShadow.instanceMatrix.array[1],
+        backend.contactShadow.instanceMatrix.array[2],
+      );
+      assert.ok(Math.abs(jumpShadowY - groundShadowY) < 0.08, `airborne kart contact shadow must stay on road (${jumpShadowY} vs ${groundShadowY})`);
+      assert.ok(jumpShadowScale < groundShadowScale * 0.85, `airborne kart contact shadow contracts with altitude (${jumpShadowScale} vs ${groundShadowScale})`);
+      qa.renderAt(station, 1084.0, 1 / 60, 0);
     }
   } finally {
     await w.happyDOM.close();

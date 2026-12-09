@@ -48,12 +48,13 @@ export function createAutoQualityGovernor(visibility,overrides={}){
  let ringHead=0,count=0,windowSum=0,recalcCounter=0;
  let severeHead=0,severeCount=0,severeMs=0;
  let slowFrames=0,fastFrames=0,recentFastStreak=0,lastMeanMs=16.7,lastP95Ms=16.7;
- let trialFrom=-1,trialMean=0,trialP95=0,trialUpperArea=0;
+ let trialFrom=-1,trialMean=0,trialP95=0,trialUpperArea=0,trialHealthyFrames=0;
  const rejectedMean=[0,0],rejectedP95=[0,0],rejectedUpperArea=[0,0];
 
+ function clearTrial(){trialFrom=-1;trialMean=0;trialP95=0;trialUpperArea=0;trialHealthyFrames=0;}
  function clearSevere(){severeHead=0;severeCount=0;severeMs=0;}
  function clearWindow(){ringHead=0;count=0;windowSum=0;recalcCounter=0;recentFastStreak=0;lastMeanMs=16.7;lastP95Ms=16.7;}
- function resetSamples(){lastAt=null;slowFrames=0;fastFrames=0;clearWindow();clearSevere();}
+ function resetSamples(){lastAt=null;slowFrames=0;fastFrames=0;trialHealthyFrames=0;clearWindow();clearSevere();}
 
  function pushWindowSample(sample){
   if(count===cap){
@@ -112,8 +113,7 @@ export function createAutoQualityGovernor(visibility,overrides={}){
    // Compare same-tier (failedUpperTier) buffer areas so a >=20% upper-tier pixel reduction unlocks recovery.
    rejectedUpperArea[next]=trialUpperArea||bufferArea(failedUpperTier,width,height,dpr);
   }
-  trialFrom=-1;
-  trialUpperArea=0;
+  clearTrial();
   tier=next;
   lastSwitchAt=now;
   slowFrames=0;
@@ -154,6 +154,7 @@ export function createAutoQualityGovernor(visibility,overrides={}){
     const credit=Math.min(interval,cfg.maxSampleMs);
     fastFrames=0;
     recentFastStreak=0;
+    trialHealthyFrames=0;
     pushSevere(now,credit);
     pushWindowSample(credit);
     if(tier>0&&severeCount>=cfg.minSevereFrames&&severeMs>=cfg.severeBudgetMs&&(now-lastSwitchAt>=cfg.downshiftCooldownMs)){
@@ -164,6 +165,15 @@ export function createAutoQualityGovernor(visibility,overrides={}){
 
    recentFastStreak=interval<cfg.upP95Ms?recentFastStreak+1:0;
    pushWindowSample(interval);
+
+   if(trialFrom!==-1){
+    if(severeCount===0&&interval<=cfg.downP95Ms&&(count<cfg.minWindowSamples||(lastP95Ms<=cfg.downP95Ms&&lastMeanMs<=cfg.downMeanMs))){
+     trialHealthyFrames++;
+     if(count>=cap&&trialHealthyFrames>=cfg.upSustainFrames)clearTrial();
+    }else{
+     trialHealthyFrames=0;
+    }
+   }
 
    const inDownCooldown=now-lastSwitchAt<cfg.downshiftCooldownMs;
    if(!inDownCooldown&&count>=cfg.minWindowSamples&&recentFastStreak<16&&(lastP95Ms>cfg.downP95Ms||lastMeanMs>cfg.downMeanMs)){
@@ -180,6 +190,7 @@ export function createAutoQualityGovernor(visibility,overrides={}){
      trialMean=lastMeanMs;
      trialP95=lastP95Ms;
      trialUpperArea=bufferArea(tier+1,width,height,dpr);
+     trialHealthyFrames=0;
      rejectedMean[tier]=0;
      rejectedP95[tier]=0;
      rejectedUpperArea[tier]=0;
