@@ -1,7 +1,7 @@
 let raceBots=[],assistedSteer=null,renderStats={drawCalls:0,triangles:0},raceDNF=false;
 let ghostRun=null,ghostNode=null,ghostPose=null,ghostCursor=0,ghostPoints=[],ghostClock=0,raceSplits=[],lapTimes=[],nextSector=1,nextLap=1,firstFinish=null,featureClock=0;
 const rivalNames=['Aoi / AI','Haru / AI','Rin / AI'],rivalPaint=['#f0a7c8','#b6a7e6','#f1cd90'];
-const routeArrowMeshes=['#a5dbe6','#f0b7c3'].map(col=>{const c=new Collector();bar(c,[-.6,.03,-.38],[.1,.03,0],.055,col);bar(c,[.1,.03,0],[-.6,.03,.38],.055,col);return c.finish()});
+const routeArrowMeshes=['#a5dbe6','#f0b7c3'].map(col=>{const c=new Collector();bar(c,[-.6,.03,-.38],[.1,.03,0],.055,col);bar(c,[.1,.03,0],[-.6,.03,.38],.055,col);const m=c.finish();m.role='guide';return m});
 const routeArrows=Array.from({length:9},()=>new Node(routeArrowMeshes[0]));for(const n of routeArrows)n.shadow=false;
 const RIVAL_CANDIDATE_LANES=[-4.8,-3.6,-2.4,-1.2,0,1.2,2.4,3.6,4.8];
 function ghostKey(){return 'star-rush-best-reborn-'+(roadDriving?drivingRevision+'-':'')+activeTrackId}

@@ -122,40 +122,47 @@ function coastAwning(key,stripes){
   for(const x of [-2.4,2.4])bar(c,[x,-.5,.1],[x,-.52,1.35],.035,'#8c7a65',.08);
  });
  if(!mesh.stripeTexture)mesh.stripeTexture=[stripes[0],stripes[1]];
+ mesh.role='prop';
  return mesh;
 }
 function coastRoof(key,hex){
- return scenicMesh('coast-roof-'+key,c=>{
+ const mesh=scenicMesh('coast-roof-'+key,c=>{
   box(c,[0,.16,0],[7.5,.32,6.3],'#f3e8d5',.04);
   c.add(SC,trs([0,1.82,0],[4.15,3.1,3.45],[0,PI/4,0]),hex,.10);
   box(c,[0,.32,0],[7.9,.16,6.7],hex,.04);
  });
+ mesh.role='prop';return mesh;
 }
 function coastDeck(){
- return scenicMesh('coast-deck',c=>{box(c,[0,0,0],[1,.18,1],'#b98a58',.03);for(let i=0;i<9;i++)box(c,[0,.098,-.5+i/8],[1.01,.014,.018],'#8d613a',.01)});
+ const mesh=scenicMesh('coast-deck',c=>{box(c,[0,0,0],[1,.18,1],'#b98a58',.03);for(let i=0;i<9;i++)box(c,[0,.098,-.5+i/8],[1.01,.014,.018],'#8d613a',.01)});
+ mesh.role='prop';return mesh;
 }
 function coastPlinth(){
- return scenicMesh('coast-plinth',c=>box(c,[0,0,0],[1,1,1],'#c9c0ae',.03));
+ const mesh=scenicMesh('coast-plinth',c=>box(c,[0,0,0],[1,1,1],'#c9c0ae',.03));
+ mesh.role='prop';return mesh;
 }
 function coastPlanter(){
- return scenicMesh('coast-planter',c=>{
+ const mesh=scenicMesh('coast-planter',c=>{
   box(c,[0,.35,0],[2.2,.70,.72],'#c68c58',.06);box(c,[0,.67,0],[1.96,.18,.58],'#58442f',.03);
   for(let i=0;i<6;i++)ball(c,[-.76+i*.30,.88,(i%2?.17:-.17)],[.27,.30,.25],['#e86f8d','#f2c14e','#eef4f1'][i%3],true,.05);
  });
+ mesh.role='prop';mesh.smallDecor=true;return mesh;
 }
 function coastSign(){
- return scenicMesh('coast-sign',c=>{
+ const mesh=scenicMesh('coast-sign',c=>{
   for(const x of [-1.35,1.35])bar(c,[x,0,0],[x,2.3,0],.07,'#8b9bae',.12);
   box(c,[0,2.15,0],[3.25,.95,.16],'#f8f1e0',.05);box(c,[0,2.15,.1],[3.0,.72,.03],'#3f9fae',.08);
   for(let i=0;i<4;i++)box(c,[-.95+i*.63,2.15,.13],[.20,.36,.03],'#ffe9a8',.02);
   box(c,[0,2.7,0],[3.5,.12,.24],'#e2684e',.03);
  });
+ mesh.role='guide';return mesh;
 }
 function signBoard(c,kind){
  const side=kind==='left'?-1:1;bar(c,[0,0,0],[0,2.4,0],.055,'#8499b0');box(c,[0,2.28,0],[2.9,.78,.18],'#f3eacb',.04);for(let j=0;j<3;j++){const x=-.86+j*.86;bar(c,[x-side*.25,2.02,.12],[x+side*.15,2.28,.12],.055,'#bd8faf');bar(c,[x+side*.15,2.28,.12],[x-side*.25,2.54,.12],.055,'#bd8faf')}
 }
 function scenicProp(key){
- return scenicMesh(key,c=>{if(key.startsWith('house'))townhouse(c,Number(key.slice(-1)));else if(key.startsWith('shop'))shop(c,Number(key.slice(-1)));else if(key.startsWith('cherry'))cherry(c,Number(key.slice(-1)));else if(key==='pine')pine(c);else if(key==='palm')palm(c);else if(key==='coast-rock-a')coastRock(c,0);else if(key==='coast-rock-b')coastRock(c,1);else if(key==='coast-shrub')coastShrub(c);else if(key==='coast-arcade')coastArcade(c);else if(key==='lamp')streetLamp(c);else if(key==='torii')torii(c);else if(key==='station')station(c);else if(key==='tram')tram(c);else if(key==='vending')vending(c);else if(key==='school')school(c);else if(key==='lantern')lantern(c);else if(key==='left'||key==='right')signBoard(c,key)});
+ const mesh=scenicMesh(key,c=>{if(key.startsWith('house'))townhouse(c,Number(key.slice(-1)));else if(key.startsWith('shop'))shop(c,Number(key.slice(-1)));else if(key.startsWith('cherry'))cherry(c,Number(key.slice(-1)));else if(key==='pine')pine(c);else if(key==='palm')palm(c);else if(key==='coast-rock-a')coastRock(c,0);else if(key==='coast-rock-b')coastRock(c,1);else if(key==='coast-shrub')coastShrub(c);else if(key==='coast-arcade')coastArcade(c);else if(key==='lamp')streetLamp(c);else if(key==='torii')torii(c);else if(key==='station')station(c);else if(key==='tram')tram(c);else if(key==='vending')vending(c);else if(key==='school')school(c);else if(key==='lantern')lantern(c);else if(key==='left'||key==='right')signBoard(c,key)});
+ mesh.role=key==='left'||key==='right'?'guide':'prop';if(key==='coast-shrub')mesh.smallDecor=true;return mesh;
 }
 function districtAt(s){const u=((s%CIRCUIT_LENGTH)+CIRCUIT_LENGTH)%CIRCUIT_LENGTH/CIRCUIT_LENGTH,sections=trackInfo().sectors;let result=sections[0];for(const section of sections)if(u>=section.at)result=section;return result}
 function decorateChunk(k,origin,rr){
@@ -192,7 +199,7 @@ function hasPanoramaSky(){return roadDriving&&typeof threeBackend!=='undefined'&
 // Stacking a wider closed cone here creates a visible dark underside, not a lighting defect.
 const mountainLower=(()=>{const g=cylinder(4,.3);for(let i=1;i<g.p.length;i+=3)g.p[i]=g.p[i]*.7-.15;g.n.splice(0,30,...SC.n.slice(0,30));g.i=g.i.slice(0,36);return g})();
 const mountainSnow=shape(SC.p.map((v,i)=>i%3===1?v*.3+.35:v*.3),SC.n,SC.i.slice(0,24));
-const petalMesh=scenicMesh('petal',c=>box(c,[0,0,0],[.12,.025,.075],'#ffd2e8',.025));
+const petalMesh=scenicMesh('petal',c=>box(c,[0,0,0],[.12,.025,.075],'#ffd2e8',.025));petalMesh.role='petal';
 // Two low-poly CC0 rock silhouettes, not additional render objects. Flat normals
 // follow each source triangle; a single surface carries both rock and grassy top.
 let coastRockShapes=null;
@@ -271,7 +278,7 @@ function trainingVerge(k,origin){
   const scale=(.9+((k+j*3)%5)*.15)*.65,pos=sub(atRoad(s,l,-.11),origin),turn=(k*2.399+j)*1.7;
   c.add(g,trs(pos,[scale*1.45,scale*.70,scale*1.35],[0,turn,0]),['#739469','#8fa77c','#829e70'][(k+j)%3],.02);
  }
- return new Node(c.finish());
+ const mesh=c.finish();mesh.role='prop';mesh.smallDecor=true;return new Node(mesh);
 }
 // Contour the existing heightfield at the sea top and drape beach, wet sand and
 // two shallow shelves over the shoreline. Widths breathe along the coast and
@@ -356,7 +363,7 @@ function coastalShoreLayers(target,model){
    band(foam,a,b,na,nb,.55,.55,A.foamOut,B.foamOut,-.58,foamCol,foamCol);
   }
  }
- const foamMesh=foam.finish();foamMesh.foamTexture=true;foamMesh.uvScale=[.045,.11];foamMesh.roughness=.36;
+ const foamMesh=foam.finish();foamMesh.foamTexture=true;foamMesh.role='foam';foamMesh.uvScale=[.045,.11];foamMesh.roughness=.36;
  return new Node(foamMesh);
 }
 function buildLandscape(){
@@ -375,12 +382,12 @@ function buildLandscape(){
  }
  // Keep the original clouds until the optional panorama actually decodes.
  if(!hasPanoramaSky())for(let i=0;i<10;i++){const a=i*TAU/10,pos=[center[0]+Math.cos(a)*260,57+(i%3)*14,center[2]+Math.sin(a)*250];for(let j=0;j<4;j++)ball(c,add(pos,[(j-1.5)*12,Math.sin(j*2)*4,0]),[17,7+(j%2)*3,10],'#fff5f3',true,.01)}
- landscapeNode=new Node(c.finish());landscapeNode.shadow=false;landscapeTrack=activeTrackId;landscapeSkyReady=hasPanoramaSky();
+ landscapeNode=new Node(c.finish());landscapeNode.shadow=false;landscapeNode.mesh.role='terrain';landscapeNode.staticOrigin=[0,0,0];landscapeNode.local=identity();landscapeTrack=activeTrackId;landscapeSkyReady=hasPanoramaSky();
  if(shoreExtra){landscapeNode.mesh.roughness=coast?.94:.9;landscapeNode.add(shoreExtra)}
- ambientPetals=Array.from({length:24},(_,i)=>({phase:i*2.399,node:new Node(petalMesh)}));for(const p of ambientPetals)p.node.shadow=false;
+ ambientPetals=Array.from({length:24},(_,i)=>({phase:i*2.399,node:new Node(petalMesh)}));for(let i=0;i<ambientPetals.length;i++){ambientPetals[i].node.shadow=false;ambientPetals[i].node.petalIndex=i;}
 }
 function addLandscape(origin,t){
  if(raceMode!=='circuit')return;
- if(landscapeTrack!==activeTrackId||!landscapeNode||landscapeSkyReady!==hasPanoramaSky())buildLandscape();landscapeNode.local=translation(-origin[0],-origin[1],-origin[2]);world.add(landscapeNode);
- const rr=road(player.s);for(const p of ambientPetals){const a=p.phase,forward=((a*13+t*1.7)%55)-10,l=Math.sin(a*7)*10+Math.sin(t*.6+a)*2,y=1.0+((a*2-t*.65)%7+7)%7,pos=add(atRoad(player.s+forward,l,y),[Math.sin(t+a)*.25,0,0]);p.node.local=trs(sub(pos,origin),[1,1,1],[t*.8+a,a,t]);world.add(p.node)}
+ if(landscapeTrack!==activeTrackId||!landscapeNode||landscapeSkyReady!==hasPanoramaSky())buildLandscape();landscapeNode.local[12]=-origin[0];landscapeNode.local[13]=-origin[1];landscapeNode.local[14]=-origin[2];world.add(landscapeNode);
+ for(const p of ambientPetals){const a=p.phase,forward=((a*13+t*1.7)%55)-10,l=Math.sin(a*7)*10+Math.sin(t*.6+a)*2,y=1.0+((a*2-t*.65)%7+7)%7,pos=add(atRoad(player.s+forward,l,y),[Math.sin(t+a)*.25,0,0]);p.node.local=trs(sub(pos,origin),[1,1,1],[t*.8+a,a,t]);world.add(p.node)}
 }

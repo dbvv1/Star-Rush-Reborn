@@ -58,14 +58,14 @@ function chunkMeshBase(k){const start=k*40,origin=road(start).p,c=new Collector(
   }
   const mesh=kind==='coin'?coinMesh:kind==='pad'?padMesh:kind==='ramp'?rampMesh:kind==='cone'?coneMesh:obstacleMesh;
   if(roadDriving&&(kind==='cone'||kind==='barrier')){
-   const roadsideL=(Math.sign(l)||1)*12,rr=road(s),prop=new Node(mesh);
+   const roadsideL=(Math.sign(l)||1)*12,rr=road(s),prop=new Node(mesh);prop.decorProp=true;
    prop.local=trs(L(atRoad(s,roadsideL,.08)),[1,1,1],[0,-rr.h,Math.atan(rr.slope)]);
    roadsideProps.push({kind,s,l:roadsideL,node:prop});return;
   }
   entities.push({kind,s,l,node:new Node(mesh),hit:false,width:kind==='barrier'?1.5:kind==='cone'?.85:kind==='coin'?1.12:1.9})}
  if(k>=2){let freeLane=Math.floor(rr()*3),lanes=[-4.2,0,4.2];const chance=raceMode==='circuit'?(Math.abs(road(start+22).curv)<.013?.42:.12):(k<7?.55:.85);if(rr()<chance){const bad=(freeLane+1+Math.floor(rr()*2))%3;entity(rr()<.75?'cone':'barrier',start+22,raceMode==='circuit'?(bad===1?-5.5:Math.sign(lanes[bad])*5.5):lanes[bad]);if(raceMode==='endless'&&k>10&&rr()<.28)entity('cone',start+22,lanes[3-freeLane-bad])}for(let j=0;j<4;j++)entity('coin',start+7+j*7,lanes[freeLane]);if(k%4===0)entity('pad',start+14,lanes[freeLane]);else if(k>8&&k%7===0)entity('ramp',start+14,lanes[freeLane])}
  if(k===0){for(let j=0;j<12;j++){const a=atRoad(0,-7+j*1.16,.075),r=road(0);c.add(rounded(.9,.015,1.12,.003),trs(L(a),[1,1,1],[0,-r.h,0]),j%2?'#e8e7ed':'#424b66')}for(const side of [-1,1]){const p=L(atRoad(0,side*7.75,.0));bar(c,p,add(p,[0,5,0]),.12,violet)}const a=L(atRoad(0,-7.75,5)),b=L(atRoad(0,7.75,5));bar(c,a,b,.16,violet);for(let j=0;j<7;j++)ball(c,L(atRoad(0,-4.5+j*1.5,5)),[.24,.24,.24],j%2?'#f9d997':'#bfd9f4',true)}
- const node=new Node(c.finish());node.add(decorateChunk(k,origin,rr));for(const prop of roadsideProps)node.add(prop.node);return {k,origin,node,entities,roadsideProps};
+ const mesh=c.finish();mesh.role='road';const node=new Node(mesh,identity());node.staticOrigin=origin;node.add(decorateChunk(k,origin,rr));for(const prop of roadsideProps)node.add(prop.node);return {k,origin,node,entities,roadsideProps};
 }
 function chunkMeshIsland(k){const start=k*40,origin=road(start).p,c=new Collector(),rr=localRand(k),biome=raceMode==='circuit'?BIOMES[trackInfo().biome]:BIOMES[((Math.floor(Math.max(0,start)/1000))%3+3)%3],L=p=>sub(p,origin);
  const stations=[];for(let j=0;j<=10;j++){const s=raceMode==='circuit'?Math.min(start+j*4,CIRCUIT_LENGTH):start+j*4;stations.push({s,r:road(s)})}
@@ -94,9 +94,8 @@ function chunkMeshIsland(k){const start=k*40,origin=road(start).p,c=new Collecto
   if(raceMode==='circuit')for(const side of [-1,1]){quad(c,pt(r0,side*11,.02),pt(r0,side*11,-1.25-r0.p[1]),pt(r1,side*11,-1.25-r1.p[1]),pt(r1,side*11,.02),'#b5bbcb')}
   if(raceMode==='circuit')for(const side of [-1,1])if(sceneryClear(a0.s+2,side*20)){quad(c,pt(r0,side*11,-.12),pt(r0,side*28,-.12),pt(r1,side*28,-.12),pt(r1,side*11,-.12),biome.ground);quad(c,pt(r0,side*28,-.12),pt(r0,side*28,-1.25-r0.p[1]),pt(r1,side*28,-1.25-r1.p[1]),pt(r1,side*28,-.12),'#bdc4c7')}
   if(j%3===0)for(const l of [-2.33,2.33]){const p=atRoad(Math.min(a0.s+1.5,CIRCUIT_LENGTH),l,.064);c.add(rounded(4.2,.02,.24,.012),trs(L(p),[1,1,1],[0,-r0.h,Math.atan(r0.slope)]),'#f7eedb',.12)}
-  if(raceMode==='circuit'&&k%2===0){const ss=Math.min(start+20,CIRCUIT_LENGTH),r=road(ss);if(Math.abs(r.curv)>.014){const sideOut=-Math.sign(r.curv),dir=r.curv>0?'right':'left';signNodes.push(new Node(scenicMesh('turn-sign-'+dir,c=>turnSign(c,dir!=='right')),trs(L(atRoad(ss,sideOut*10.4,.08)),[1,1,1],[0,-r.h-PI/2,0])))}
-  }
  }
+ if(raceMode==='circuit'&&k%2===0){const ss=Math.min(start+20,CIRCUIT_LENGTH),r=road(ss);if(Math.abs(r.curv)>.014){const sideOut=-Math.sign(r.curv),dir=r.curv>0?'right':'left',signMesh=scenicMesh('turn-sign-'+dir,c=>turnSign(c,dir!=='right'));signMesh.role='guide';signNodes.push(new Node(signMesh,trs(L(atRoad(ss,sideOut*10.4,.08)),[1,1,1],[0,-r.h-PI/2,0])))}}
  // A solid guardrail: cylindrical posts and two continuous horizontal beams.
  for(const side of [-1,1]){
   // The rail stays at the reviewed 8.1 m: further out would open a visible gap
@@ -115,14 +114,14 @@ function chunkMeshIsland(k){const start=k*40,origin=road(start).p,c=new Collecto
   }
   const mesh=kind==='coin'?coinMesh:kind==='pad'?padMesh:kind==='ramp'?rampMesh:kind==='cone'?coneMesh:obstacleMesh;
   if(roadDriving&&(kind==='cone'||kind==='barrier')){
-   const roadsideL=(Math.sign(l)||1)*12,rr=road(s),prop=new Node(mesh);
+   const roadsideL=(Math.sign(l)||1)*12,rr=road(s),prop=new Node(mesh);prop.decorProp=true;
    prop.local=trs(L(atRoad(s,roadsideL,.08)),[1,1,1],[0,-rr.h,Math.atan(rr.slope)]);
    roadsideProps.push({kind,s,l:roadsideL,node:prop});return;
   }
   entities.push({kind,s,l,node:new Node(mesh),hit:false,width:kind==='barrier'?1.5:kind==='cone'?.85:kind==='coin'?1.12:1.9})}
  if(k>=2){let freeLane=Math.floor(rr()*3),lanes=[-4.2,0,4.2];const chance=raceMode==='circuit'?(Math.abs(road(start+22).curv)<.013?.42:.12):(k<7?.55:.85);if(rr()<chance){const bad=(freeLane+1+Math.floor(rr()*2))%3;entity(rr()<.75?'cone':'barrier',start+22,raceMode==='circuit'?(bad===1?-5.5:Math.sign(lanes[bad])*5.5):lanes[bad]);if(raceMode==='endless'&&k>10&&rr()<.28)entity('cone',start+22,lanes[3-freeLane-bad])}for(let j=0;j<4;j++)entity('coin',start+7+j*7,lanes[freeLane]);if(k%4===0)entity('pad',start+14,lanes[freeLane]);else if(k>8&&k%7===0)entity('ramp',start+14,lanes[freeLane])}
  if(k===0){for(let j=0;j<12;j++){const a=atRoad(0,-7+j*1.16,.075),r=road(0);c.add(rounded(.9,.015,1.12,.003),trs(L(a),[1,1,1],[0,-r.h,0]),j%2?'#e8e7ed':'#424b66')}for(const side of [-1,1]){const p=L(atRoad(0,side*7.75,.0));bar(c,p,add(p,[0,5,0]),.12,violet)}const a=L(atRoad(0,-7.75,5)),b=L(atRoad(0,7.75,5));bar(c,a,b,.16,violet);for(let j=0;j<7;j++)ball(c,L(atRoad(0,-4.5+j*1.5,5)),[.24,.24,.24],j%2?'#f9d997':'#bfd9f4',true)}
- const mesh=c.finish();mesh.roughness=.88;const node=new Node(mesh);for(const sign of signNodes)node.add(sign);node.add(decorateChunk(k,origin,rr));for(const prop of roadsideProps)node.add(prop.node);return {k,origin,node,entities,roadsideProps};
+ const mesh=c.finish();mesh.roughness=.88;mesh.role='road';const node=new Node(mesh,identity());node.staticOrigin=origin;for(const sign of signNodes)node.add(sign);node.add(decorateChunk(k,origin,rr));for(const prop of roadsideProps)node.add(prop.node);return {k,origin,node,entities,roadsideProps};
 }
 function stream(){if(raceMode==='circuit'){const n=Math.ceil(CIRCUIT_LENGTH/40);for(let k=0;k<n;k++)if(!chunks.has(k))chunks.set(k,chunkMesh(k));return}const low=Math.max(-2,Math.floor(player.s/40)-3),high=Math.floor(player.s/40)+9;ensureRoad((high+1)*40);for(let k=low;k<=high;k++)if(!chunks.has(k))chunks.set(k,chunkMesh(k));for(const [k,ch] of chunks)if(k<low){ch.node.mesh.dispose();chunks.delete(k)}const minIndex=Math.floor((player.s-210+80)/4);if(minIndex>pointStart){const n=Math.min(minIndex-pointStart,points.length-10);points.splice(0,n);pointStart+=n}}
 function clearKeys(){heldCodes.clear();touchPointers.clear();for(const k in controlEdges)controlEdges[k]=0;for(const k in input)input[k]=false;for(const b of document.querySelectorAll('.touch button'))b.classList.remove('held')}
@@ -167,8 +166,8 @@ function recordSkids(dt){
 // Pooled 3D particles are recycled rather than accumulating indefinitely.
 function updateParticles(dt,origin){for(const p of particles){if(p.life<=0)continue;p.life-=dt;p.v[1]-=dt*5;p.p=add(p.p,mul(p.v,dt));p.node.local=trs(sub(p.p,origin),[p.size,p.size,p.size]);world.add(p.node)}}
 let cameraEye=null,cameraLook=null,cameraHeading=null;
-function sceneFrame(t,dt){const a=state==='running'&&player.prevPose?clamp(physicsAccumulator/FIXED_STEP,0,1):1,prev=player.prevPose||player,visualS=mix(prev.s,player.s,a),visualL=mix(prev.l,player.l,a),visualYaw=prev.yaw+wrapAngle(player.yaw-prev.yaw)*a,visualJump=mix(prev.jump,player.jump,a),r=road(visualS),origin=r.p,pos=atRoad(visualS,visualL,.06+visualJump),carPos=sub(pos,origin),pitch=Math.atan(r.slope);car.tint=profile.paint;car.local=trs(carPos,[.97,.97,.97],[0,-r.h-visualYaw,pitch]);world.children=[car];addLandscape(origin,t);if(raceMode==='circuit'){floorNode.mesh=floorMeshes[trackInfo().biome];floorNode.local=translation(-origin[0],-.9-origin[1],-origin[2]);floorNode.shadow=false;world.add(floorNode)}
- for(const ch of chunks.values()){if(raceMode==='circuit'&&Math.abs(courseDelta(ch.k*40,player.s))>265)continue;ch.node.local=translation(...sub(ch.origin,origin));ch.node.shadow=Math.abs(courseDelta(ch.k*40,player.s))<90;world.add(ch.node);for(const e of ch.entities){if(e.kind==='coin'&&e.hitLap===Math.max(0,Math.floor(player.s/CIRCUIT_LENGTH)))continue;const er=road(e.s+(e.ds||0)),p=atRoad(e.s+(e.ds||0),e.l+(e.dl||0),e.kind==='coin'?1.05+.12*Math.sin(t*3+e.s):.08);const rootM=trs(sub(p,origin),[1,1,1],[0,-er.h+(e.kind==='coin'?t*2:-(e.angle||0)),Math.atan(er.slope)]);e.node.local=e.kind==='cone'&&e.tilt?mm(rootM,mm(translation(0,.34,0),mm(rx(e.tilt),translation(0,-.25,0)))):rootM;e.node.shadow=Math.abs(courseDelta(e.s,player.s))<65;world.add(e.node)}}
+function sceneFrame(t,dt){const a=state==='running'&&player.prevPose?clamp(physicsAccumulator/FIXED_STEP,0,1):1,prev=player.prevPose||player,visualS=mix(prev.s,player.s,a),visualL=mix(prev.l,player.l,a),visualYaw=prev.yaw+wrapAngle(player.yaw-prev.yaw)*a,visualJump=mix(prev.jump,player.jump,a),r=road(visualS),origin=r.p,pos=atRoad(visualS,visualL,.06+visualJump),carPos=sub(pos,origin),pitch=Math.atan(r.slope);car.tint=profile.paint;car.local=trs(carPos,[.97,.97,.97],[0,-r.h-visualYaw,pitch]);world.children=[car];addLandscape(origin,t);if(raceMode==='circuit'){floorNode.mesh=floorMeshes[trackInfo().biome];floorNode.local[12]=-origin[0];floorNode.local[13]=-.9-origin[1];floorNode.local[14]=-origin[2];floorNode.shadow=false;world.add(floorNode)}
+ for(const ch of chunks.values()){const dist=raceMode==='circuit'?Math.abs(courseDelta(ch.k*40,player.s)):Math.abs(ch.k*40-player.s);if(raceMode==='circuit'&&dist>265)continue;ch.node.local[12]=ch.origin[0]-origin[0];ch.node.local[13]=ch.origin[1]-origin[1];ch.node.local[14]=ch.origin[2]-origin[2];ch.node.shadow=dist<90;world.add(ch.node);for(const e of ch.entities){if(e.kind==='coin'&&e.hitLap===Math.max(0,Math.floor(player.s/CIRCUIT_LENGTH)))continue;const er=road(e.s+(e.ds||0)),p=atRoad(e.s+(e.ds||0),e.l+(e.dl||0),e.kind==='coin'?1.05+.12*Math.sin(t*3+e.s):.08);const rootM=trs(sub(p,origin),[1,1,1],[0,-er.h+(e.kind==='coin'?t*2:-(e.angle||0)),Math.atan(er.slope)]);e.node.local=e.kind==='cone'&&e.tilt?mm(rootM,mm(translation(0,.34,0),mm(rx(e.tilt),translation(0,-.25,0)))):rootM;e.node.shadow=Math.abs(courseDelta(e.s,player.s))<65;world.add(e.node)}}
  animateCar(t,dt,steering);updateParticles(state==='running'?dt:0,origin);
  for(const mark of skids)if(mark.life>0){mark.node.local=trs(sub(mark.p,origin),[mark.length,1,Math.min(1,mark.life)*1.2],[0,mark.angle,0]);world.add(mark.node)}
  const menu=state==='ready'||state==='finished';let desiredEye,desiredLook;
@@ -197,8 +196,42 @@ window.addEventListener('keyup',e=>{if(['helpPanel','musicPanel','roomPanel','ra
 for(const b of document.querySelectorAll('[data-key]')){b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);touchPointers.set(e.pointerId,b.dataset.key);refreshControls();b.classList.add('held')});const up=e=>{touchPointers.delete(e.pointerId);refreshControls();b.classList.remove('held')};for(const e of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(e,up)}
 $('endRunBtn').onclick=()=>{if(raceMode==='endless'&&(state==='running'||state==='paused')){$('paused').hidden=true;finish()}};$('recoverBtn').onclick=()=>recoverCar(false);$('startBtn').onclick=()=>start(false);$('retryBtn').onclick=()=>start(false);$('newRouteBtn').onclick=()=>{if(typeof net!=='undefined'&&net.room){showRoom();return}state='ready';reset(true);$('finished').hidden=true;$('welcome').hidden=false};$('rerollBtn').onclick=()=>reset(true);$('pauseBtn').onclick=pauseGame;$('resumeBtn').onclick=pauseGame;$('restartPause').onclick=()=>start(false);$('viewBtn').onclick=()=>{camMode=(camMode+1)%3;announce('CAMERA '+(camMode+1),['追尾镜头','高位镜头','近景镜头'][camMode],1)};$('soundBtn').onclick=()=>{audioInit();sound=!sound;if(audio)audio.ctx.resume().catch(()=>{});$('soundBtn').textContent=sound?'♫':'♪';$('soundBtn').setAttribute('aria-label',sound?'关闭声音':'开启声音');$('soundBtn').title=sound?'声音已开启':'声音已关闭';if(sound)tone(600)};
 // Renderer-independent scene traversal. Three.js handles GPU rendering.
-const floorMeshes=((typeof coastIslandCandidate!=='undefined'&&coastIslandCandidate)?['#2f86ab','#c2d4bc']:['#a1cddd','#c2d4bc']).map(c=>new Collector().add(rounded(1100,.16,1100,.04),I,c,.02).finish()),floorNode=new Node();if((typeof coastIslandCandidate!=='undefined'&&coastIslandCandidate)){floorMeshes[0].roughness=.34;floorMeshes[1].roughness=.92;}
-const drawList=[];function collect(n,p=I,cast=true,tint=null,opacity=1){if(n.hidden)return;n.world=mm(p,n.local);const shadow=cast&&n.shadow;const paint=n.tint||tint,alpha=n.opacity??opacity;if(n.mesh)drawList.push({mesh:n.mesh,m:n.world,shadow,tint:paint,opacity:alpha});for(const c of n.children)collect(c,n.world,shadow,paint,alpha)}
+const floorMeshes=((typeof coastIslandCandidate!=='undefined'&&coastIslandCandidate)?['#2f86ab','#c2d4bc']:['#a1cddd','#c2d4bc']).map(c=>{const m=new Collector().add(rounded(1100,.16,1100,.04),I,c,.02).finish();m.role='sea';return m}),floorNode=new Node(null,identity());floorNode.staticOrigin=[0,-.9,0];if((typeof coastIslandCandidate!=='undefined'&&coastIslandCandidate)){floorMeshes[0].roughness=.34;floorMeshes[1].roughness=.92;}
+const drawList=[];
+function bakeStaticSubtree(root){
+ const entries=[],base=translation(...root.staticOrigin);
+ function walk(n,wm,cast,tint,opacity,isRoot){
+  if(n.hidden)return;
+  const cur=isRoot?base:mm(wm,n.local),localShadow=isRoot?true:cast&&n.shadow;
+  const paint=n.tint||tint,alpha=n.opacity??opacity;
+  if(n.mesh)entries.push({mesh:n.mesh,m:new Float32Array(cur),worldM:cur,localShadow,shadow:false,tint:paint,opacity:alpha,decorProp:Boolean(n.decorProp)});
+  for(const c of n.children)walk(c,cur,localShadow,paint,alpha,false);
+ }
+ walk(root,base,true,null,1,true);
+ root._baked=entries;
+ root._bakedSpace=typeof coastalSpaceCandidate!=='undefined'&&Boolean(coastalSpaceCandidate);
+ root._bakedMesh=root.mesh;
+ root._bakedLen=root.children.length;
+ return entries;
+}
+function collect(n,p=I,cast=true,tint=null,opacity=1){
+ if(n.hidden)return;
+ if(n.staticOrigin&&p===I){
+  const spaceFlag=typeof coastalSpaceCandidate!=='undefined'&&Boolean(coastalSpaceCandidate);
+  const entries=(n._baked&&n._bakedSpace===spaceFlag&&n._bakedMesh===n.mesh&&n._bakedLen===n.children.length)?n._baked:bakeStaticSubtree(n);
+  const dx=n.local[12]-n.staticOrigin[0],dy=n.local[13]-n.staticOrigin[1],dz=n.local[14]-n.staticOrigin[2],rootShadow=cast&&n.shadow;
+  for(let i=0;i<entries.length;i++){
+   const e=entries[i],wm=e.worldM,m=e.m;
+   m[12]=wm[12]+dx;m[13]=wm[13]+dy;m[14]=wm[14]+dz;
+   e.shadow=rootShadow&&e.localShadow;
+   drawList.push(e);
+  }
+  return;
+ }
+ n.world=p===I&&n.local===I?I:mm(p,n.local);const shadow=cast&&n.shadow;const paint=n.tint||tint,alpha=n.opacity??opacity;
+ if(n.mesh)drawList.push({mesh:n.mesh,m:n.world,shadow,tint:paint,opacity:alpha,decorProp:Boolean(n.decorProp),petalIndex:n.petalIndex});
+ for(const c of n.children)collect(c,n.world,shadow,paint,alpha);
+}
 let width=1,height=1;function resize(){width=captureRuntime.active?CAPTURE_SIZE.width:Math.max(1,canvas.clientWidth);height=captureRuntime.active?CAPTURE_SIZE.height:Math.max(1,canvas.clientHeight);const dpr=captureRuntime.active?1:Math.min(devicePixelRatio||1,1.5),w=Math.round(width*dpr),h=Math.round(height*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}}new ResizeObserver(resize).observe(canvas);resize();
 reset(false);
 let currentView=null;

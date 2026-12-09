@@ -134,7 +134,7 @@ const COAST_FLAG_LINE=Object.freeze([{s:410,l:-12.6,c:0},{s:430,l:-12.8,c:1},{s:
 // broad, chunky forms: two-storey shopfronts, low pit sheds and a far clock
 // tower, each with geometric doors/windows and a striped CanvasTexture awning.
 function coastRaceGate(){
- return scenicMesh('coast-race-gate',c=>{
+ const mesh=scenicMesh('coast-race-gate',c=>{
   const coral='#e2684e',teal='#3fa9b5',gold='#f2c14e',cream='#fff3dd',navy='#35546d';
   for(const x of [-11.8,11.8]){
    box(c,[x,4.25,0],[2.15,8.5,1.75],cream,.14);
@@ -151,6 +151,7 @@ function coastRaceGate(){
   for(const x of [-12.8,12.8])ball(c,[x,10.15,0],[.28,.34,.28],gold,true,.2);
   for(const x of [-7.4,-3.8,3.8,7.4]){bar(c,[x,7.28,.8],[x,5.55,.8],.035,cream,.12);box(c,[x,5.75,.84],[1.1,.65,.05],x<0?teal:gold,.025,[0,0,x<0?-.18:.18])}
  });
+ mesh.role='prop';return mesh;
 }
 function coastRaceGateBanner(){
  const mesh=scenicMesh('coast-race-gate-banner',c=>{
@@ -161,10 +162,11 @@ function coastRaceGateBanner(){
  mesh.stripePattern='diagonal';
  mesh.uvScale=[.062,.17];
  mesh.roughness=.55;
+ mesh.role='prop';
  return mesh;
 }
 function coastPitShed(variant){
- return scenicMesh('coast-pit-shed-'+variant,c=>{
+ const mesh=scenicMesh('coast-pit-shed-'+variant,c=>{
   const wall=variant?'#f4d290':'#f6e8d2',trim=variant?'#3fa9b5':'#e2684e';
   box(c,[0,2.35,0],[9.6,4.7,6.2],wall,.14);
   roof(c,10.3,7.0,4.55,variant?'#3fa9b5':'#e2684e');
@@ -178,9 +180,10 @@ function coastPitShed(variant){
   box(c,[6.1,1.1,2.7],[1.0,2.2,.12],'#7c8f9f',.03);
   for(const x of [-4.1,4.1])box(c,[x,4.88,0],[.38,.42,.38],'#fff1d3',.02);
  });
+ mesh.role='prop';return mesh;
 }
 function coastGrandstand(){
- return scenicMesh('coast-grandstand',c=>{
+ const mesh=scenicMesh('coast-grandstand',c=>{
   const teal='#3fa9b5',cream='#fff0d8',coral='#e2684e',navy='#35546d',gold='#f2c14e';
   for(let tier=0;tier<3;tier++){
    const y=.55+tier*.68,z=1.1-tier*1.12;
@@ -193,9 +196,10 @@ function coastGrandstand(){
   for(const x of [-5.8,5.8])bar(c,[x,2.7,-2.2],[x,3.98,-.7],.08,cream,.12);
   for(let i=0;i<6;i++)box(c,[-5.2+i*2.08,4.18,-.8],[1.9,.5,.08],i%2?cream:coral,.025,[-.12,0,0]);
  });
+ mesh.role='prop';return mesh;
 }
 function coastFlag(kind){
- return scenicMesh('coast-flag-'+kind,c=>{
+ const mesh=scenicMesh('coast-flag-'+kind,c=>{
   const cols=[['#e2684e','#fff1d8'],['#3fa9b5','#fff1d8'],['#f2c14e','#35546d'],['#83cde4','#e2684e']][kind%4];
   box(c,[0,.16,0],[.62,.32,.62],'#fff1d8',.03);
   bar(c,[0,.22,0],[0,5.15,0],.055,'#8da3b1',.15);
@@ -205,9 +209,10 @@ function coastFlag(kind){
   box(c,[-.8,4.72,0],[1.55,.7,.05],cols[1],.02,[0,0,.12]);
   box(c,[-.32,4.72,.03],[.75,.3,.04],cols[0],.01,[0,0,.12]);
  });
+ mesh.role='prop';mesh.smallDecor=true;return mesh;
 }
 function coastTownShop(key,cfg){
- return scenicMesh('coast-town-shop-'+key,c=>{
+ const mesh=scenicMesh('coast-town-shop-'+key,c=>{
   const {w,d,h,base,trim,roofCol,floors}=cfg;
   box(c,[0,h/2,0],[w,h,d],base,.12);
   box(c,[0,.24,0],[w+.32,.48,d+.2],'#c9c1ad',.05);
@@ -242,6 +247,7 @@ function coastTownShop(key,cfg){
   box(c,[0,h+1.5,-1.1],[1.5,.72,1.7],'#d9d0bd',.04);
   box(c,[0,h+1.86,-1.1],[1.7,.08,1.9],trim,.02);
  });
+ mesh.role='prop';return mesh;
 }
 const COAST_SHOP_ROW=Object.freeze([
  {s:414,l:19.0,key:'cream-2',floors:2,awn:0},
@@ -269,7 +275,7 @@ function coastTownShopMesh(key,floors){
  return coastTownShop(key,{w:13.2,d:6.5,h:floors>1?9.0:5.9,base:palette.base,trim:palette.trim,roofCol:palette.roof,floors});
 }
 function coastClockTower(){
- return scenicMesh('coast-clock-tower',c=>{
+ const mesh=scenicMesh('coast-clock-tower',c=>{
   const cream='#f7ead4',teal='#4eb6b9',coral='#e2684e',navy='#35546d',gold='#f2c14e';
   box(c,[0,3.9,0],[6.1,7.8,5.5],cream,.16);
   box(c,[0,.35,0],[6.6,.7,6.0],'#b9c5c3',.06);
@@ -297,6 +303,7 @@ function coastClockTower(){
   box(c,[0,13.4,0],[.12,1.0,.12],gold,.02);ball(c,[0,13.95,0],[.25,.25,.25],gold,true,.4);
   for(const x of [-1.35,1.35])box(c,[x,10.65,0],[.5,.7,.5],navy,.02);
  });
+ mesh.role='prop';return mesh;
 }
 
 const COAST_BLOCK_HIDDEN_ROWS=new Set([320,360,400,440,480,520,560,600,640,680]);
@@ -430,8 +437,8 @@ function coastGapPalms(root,origin,k){
 function coastalSpaceDecorate(root,k,origin){
  for(const entry of coastalSpaceModel().street.instances){
   const {part,placement,foundation}=entry;if(Math.floor(placement.station/40)!==k)continue;
-  if(!coastalStreetMeshes.has(part.name)){const mesh=new Mesh(part.sourceData,part.sourceIndices);mesh.coastStreet=true;mesh.roughness=.62;coastalStreetMeshes.set(part.name,mesh);}
-  if(!coastalStreetFoundations.has(entry)){const c=new Collector();c.add(foundation,I,'#b7b7aa',.08);const mesh=c.finish();mesh.coastStreet=true;mesh.roughness=.78;coastalStreetFoundations.set(entry,mesh);}
+  if(!coastalStreetMeshes.has(part.name)){const mesh=new Mesh(part.sourceData,part.sourceIndices);mesh.coastStreet=true;mesh.role='prop';mesh.roughness=.62;coastalStreetMeshes.set(part.name,mesh);}
+  if(!coastalStreetFoundations.has(entry)){const c=new Collector();c.add(foundation,I,'#b7b7aa',.08);const mesh=c.finish();mesh.coastStreet=true;mesh.role='prop';mesh.roughness=.78;coastalStreetFoundations.set(entry,mesh);}
   // Do not apply source pivot again, rotate/re-scale, or snap height to terrain.
   const matrix=placement.matrix.slice();for(let j=0;j<3;j++)matrix[12+j]-=origin[j];
   const hidden=(typeof coastIslandCandidate!=='undefined'&&coastIslandCandidate)&&COAST_BLOCK_HIDDEN_ROWS.has(entry.row.centerS);
@@ -445,6 +452,7 @@ function coastalSpaceDecorate(root,k,origin){
  for(const p of coastalSpaceModel().props){if(Math.floor(p.s/40)!==k)continue;
   if(p.minRoadDistance-p.radius*Math.SQRT2<28)throw Error('Coastal prop intrudes into protected road margin');
   const r=road(p.s),mesh=p.key==='coast-beacon'?scenicMesh('coast-beacon',coastalBeacon):scenicProp(p.key);
+  mesh.role='prop';
   root.add(new Node(mesh,trs([p.x-origin[0],p.y-origin[1],p.z-origin[2]],[p.scale,p.scale,p.scale],[0,-r.h+PI,0])));
  }
 }
