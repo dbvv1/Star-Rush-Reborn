@@ -41,9 +41,38 @@ export function createThreeBackend(canvas,{shading='toon',hemisphereIntensity=2.
   batch.boundingSphere.center.set(mx,my,mz);batch.boundingSphere.radius=radius;
  }
  const sky=new THREE.Mesh(new THREE.SphereGeometry(650,16,8),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{top:{value:new THREE.Color('#8fbee6')},bottom:{value:new THREE.Color('#f0e8f0')}},vertexShader:'varying vec3 vDirection;void main(){vDirection=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'varying vec3 vDirection;uniform vec3 top,bottom;void main(){float h=smoothstep(-.05,.8,normalize(vDirection).y);gl_FragColor=vec4(mix(bottom,top,h),1.0);}'}));sky.renderOrder=-100;scene.add(sky);
+ const contactShadow=(()=>{
+  const size=64,hx=1.92,hz=1.24,rgba=new Uint8Array(size*size*4);
+  const wheelCenters=[[-1.06,-.76],[-1.06,.86],[.96,-.76],[.96,.86]];
+  for(let y=0,p=0;y<size;y++){
+   const v=(y+.5)/size,lz=(v-.5)*(hz*2);
+   for(let x=0;x<size;x++,p+=4){
+    const u=(x+.5)/size,lx=(u-.5)*(hx*2);
+    const dc=Math.hypot((lx+.08)/1.62,(lz-.05)/.92);
+    let a=dc<1?Math.pow(1-dc*dc,1.35)*.56:0;
+    for(let w=0;w<4;w++){
+     const wc=wheelCenters[w],dw=Math.hypot((lx-wc[0])/.46,(lz-wc[1])/.28);
+     if(dw<1){const aw=Math.pow(1-dw*dw,1.1)*.84;if(aw>a)a=aw;}
+    }
+    rgba[p]=14;rgba[p+1]=22;rgba[p+2]=36;rgba[p+3]=Math.min(255,Math.round(a*255));
+   }
+  }
+  const tex=new THREE.DataTexture(rgba,size,size,THREE.RGBAFormat);
+  tex.colorSpace=THREE.SRGBColorSpace;tex.minFilter=THREE.LinearFilter;tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array([-hx,0,-hz, hx,0,-hz, -hx,0,hz, hx,0,hz]),3));
+  geo.setAttribute('normal',new THREE.BufferAttribute(new Float32Array([0,1,0, 0,1,0, 0,1,0, 0,1,0]),3));
+  geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array([0,0, 1,0, 0,1, 1,1]),2));
+  geo.setIndex([0,2,1,2,3,1]);geo.computeBoundingSphere();
+  const mat=new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:.88,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  const mesh=new THREE.InstancedMesh(geo,mat,16);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;mesh.renderOrder=1;mesh.visible=false;
+  return {mesh,tex,geo,mat,inScene:false};
+ })();
  const panorama=createSkyPanorama(scene,skyPanorama);
  const qualityGovernor=capture?null:makeQualityGovernor?.();
- const releaseSky=()=>{qualityGovernor?.dispose();panorama?.dispose();globalThis.removeEventListener?.('pagehide',onPageHide);canvas.removeEventListener?.('webglcontextlost',releaseSky);};
+ const releaseSky=()=>{qualityGovernor?.dispose();panorama?.dispose();contactShadow.tex.dispose();contactShadow.geo.dispose();contactShadow.mat.dispose();globalThis.removeEventListener?.('pagehide',onPageHide);canvas.removeEventListener?.('webglcontextlost',releaseSky);};
  const onPageHide=event=>{if(!event.persisted)releaseSky();};
  if(panorama||qualityGovernor){globalThis.addEventListener?.('pagehide',onPageHide);canvas.addEventListener?.('webglcontextlost',releaseSky);}
  let nextId=1,frameEpoch=0,lastW=0,lastH=0,lastScale=0,lastFrame=0,frameAverage=16.7,slowFrames=0,fastFrames=0,autoTier=2;const tiers=['low','medium','high'];
@@ -85,9 +114,21 @@ export function createThreeBackend(canvas,{shading='toon',hemisphereIntensity=2.
   lookTarget.set(view.target[0],view.target[1],view.target[2]);camera.lookAt(lookTarget);
   sky.position.copy(camera.position);panorama?.update(camera);sky.visible=!panorama?.active;
   const epoch=++frameEpoch;activeGroups.length=0;const isLow=quality==='low';
+  let shadowCount=0;
+  const shadowArr=contactShadow.mesh.instanceMatrix.array;
   for(let idx=0;idx<list.length;idx++){
-   const d=list[idx];if(!d.mesh.sourceIndices.length)continue;
-   const g=geometry(d.mesh,d.tint),opacity=d.opacity??1,effShadow=!isLow&&Boolean(d.shadow),key=g.id+':'+(effShadow?1:0)+':'+opacity;
+   const d=list[idx],mesh=d.mesh;if(!mesh.sourceIndices.length)continue;
+   if(isLow&&shadowCount<16&&mesh.paintable&&(d.opacity??1)>=1&&mesh.sourceIndices.length>=36){
+    const m=d.m,fl=Math.hypot(m[0],m[1],m[2])||1,fx=m[0]/fl,fy=m[1]/fl,fz=m[2]/fl;
+    let zx=-fz,zz=fx,zl=Math.hypot(zx,zz);if(zl<1e-5){zx=0;zz=1;zl=1;}zx/=zl;zz/=zl;
+    const yx=-zz*fy,yy=zz*fx-zx*fz,yz=zx*fy,o=shadowCount*16;
+    shadowArr[o]=fx;shadowArr[o+1]=fy;shadowArr[o+2]=fz;shadowArr[o+3]=0;
+    shadowArr[o+4]=yx;shadowArr[o+5]=yy;shadowArr[o+6]=yz;shadowArr[o+7]=0;
+    shadowArr[o+8]=zx;shadowArr[o+9]=0;shadowArr[o+10]=zz;shadowArr[o+11]=0;
+    shadowArr[o+12]=m[12]+yx*.024;shadowArr[o+13]=m[13]+yy*.024;shadowArr[o+14]=m[14]+yz*.024;shadowArr[o+15]=1;
+    shadowCount++;
+   }
+   const g=geometry(mesh,d.tint),opacity=d.opacity??1,effShadow=!isLow&&Boolean(d.shadow),key=g.id+':'+(effShadow?1:0)+':'+opacity;
    let group=groupPool.get(key);
    if(!group){group={key,geometry:g,shadow:effShadow,opacity,items:[],epoch:0};groupPool.set(key,group);}
    if(group.epoch!==epoch){group.epoch=epoch;group.items.length=0;activeGroups.push(group);}
@@ -147,7 +188,14 @@ export function createThreeBackend(canvas,{shading='toon',hemisphereIntensity=2.
     updateBatchSphere(batch,count);
    }
   }
+  if(isLow&&shadowCount>0){
+   contactShadow.mesh.count=shadowCount;contactShadow.mesh.visible=true;contactShadow.mesh.instanceMatrix.needsUpdate=true;
+   if(!contactShadow.inScene){scene.add(contactShadow.mesh);contactShadow.inScene=true;}
+  }else{
+   if(contactShadow.inScene){scene.remove(contactShadow.mesh);contactShadow.inScene=false;}
+   contactShadow.mesh.visible=false;contactShadow.mesh.count=0;
+  }
   renderer.shadowMap.enabled=!isLow;renderer.render(scene,camera);return {drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,effectiveQuality:quality};
  }
- return {render,renderer,scene,assetsReady:panorama?.ready??Promise.resolve({status:'disabled'}),get skyReady(){return Boolean(panorama?.active);},disposeSky:releaseSky};
+ return {render,renderer,scene,contactShadow:contactShadow.mesh,assetsReady:panorama?.ready??Promise.resolve({status:'disabled'}),get skyReady(){return Boolean(panorama?.active);},disposeSky:releaseSky};
 }

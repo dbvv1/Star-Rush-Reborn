@@ -79,14 +79,18 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
   const key=mesh.stripeTexture.join('|')+'|'+(mesh.stripePattern||'vertical');if(stripeTextures.has(key))return stripeTextures.get(key);
   if(typeof document==='undefined')return null;
   try{
-   const surface=document.createElement('canvas');surface.width=64;surface.height=64;
+   const surface=document.createElement('canvas');surface.width=256;surface.height=64;
    const ctx=surface.getContext('2d');if(!ctx)return null;
-   const [a,b]=mesh.stripeTexture;
+   ctx.fillStyle=mesh.stripeTexture[0];ctx.fillRect(0,0,256,64);
+   ctx.fillStyle=mesh.stripeTexture[1];
    if(mesh.stripePattern==='diagonal'){
-    ctx.fillStyle=a;ctx.fillRect(0,0,64,64);ctx.fillStyle=b;
-    for(let x=-64;x<128;x+=24){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+12,0);ctx.lineTo(x+44,64);ctx.lineTo(x+32,64);ctx.closePath();ctx.fill()}
-   }else{ctx.fillStyle=a;ctx.fillRect(0,0,32,64);ctx.fillStyle=b;ctx.fillRect(32,0,32,64);ctx.fillStyle='rgba(0,0,0,.07)';ctx.fillRect(30,0,4,64)}
-   const texture=new THREE.CanvasTexture(surface);texture.wrapS=THREE.RepeatWrapping;texture.wrapT=THREE.RepeatWrapping;texture.colorSpace=THREE.SRGBColorSpace;texture.needsUpdate=true;
+    ctx.save();ctx.translate(0,32);ctx.rotate(-Math.PI/4);
+    for(let i=-5;i<10;i++)ctx.fillRect(i*54-12,-96,27,192);
+    ctx.restore();
+   }else{
+    for(let i=0;i<4;i++){ctx.fillRect(i*64,0,32,64);ctx.fillStyle='rgba(0,0,0,.06)';ctx.fillRect(i*64+30,0,4,64);ctx.fillStyle=mesh.stripeTexture[1];}
+   }
+   const texture=new THREE.CanvasTexture(surface);texture.wrapS=THREE.RepeatWrapping;texture.wrapT=THREE.RepeatWrapping;texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;texture.needsUpdate=true;
    stripeTextures.set(key,texture);return texture;
   }catch{stripeTextures.set(key,null);return null}
  }
@@ -133,9 +137,38 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
  }
 
  const sky=new THREE.Mesh(new THREE.SphereGeometry(650,16,8),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{top:{value:new THREE.Color('#8fbee6')},bottom:{value:new THREE.Color('#f0e8f0')}},vertexShader:'varying vec3 vDirection;void main(){vDirection=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'varying vec3 vDirection;uniform vec3 top,bottom;void main(){float h=smoothstep(-.05,.8,normalize(vDirection).y);gl_FragColor=vec4(mix(bottom,top,h),1.0);}'}));sky.renderOrder=-100;scene.add(sky);
+ const contactShadow=(()=>{
+  const size=64,hx=1.92,hz=1.24,rgba=new Uint8Array(size*size*4);
+  const wheelCenters=[[-1.06,-.76],[-1.06,.86],[.96,-.76],[.96,.86]];
+  for(let y=0,p=0;y<size;y++){
+   const v=(y+.5)/size,lz=(v-.5)*(hz*2);
+   for(let x=0;x<size;x++,p+=4){
+    const u=(x+.5)/size,lx=(u-.5)*(hx*2);
+    const dc=Math.hypot((lx+.08)/1.62,(lz-.05)/.92);
+    let a=dc<1?Math.pow(1-dc*dc,1.35)*.56:0;
+    for(let w=0;w<4;w++){
+     const wc=wheelCenters[w],dw=Math.hypot((lx-wc[0])/.46,(lz-wc[1])/.28);
+     if(dw<1){const aw=Math.pow(1-dw*dw,1.1)*.84;if(aw>a)a=aw;}
+    }
+    rgba[p]=14;rgba[p+1]=22;rgba[p+2]=36;rgba[p+3]=Math.min(255,Math.round(a*255));
+   }
+  }
+  const tex=new THREE.DataTexture(rgba,size,size,THREE.RGBAFormat);
+  tex.colorSpace=THREE.SRGBColorSpace;tex.minFilter=THREE.LinearFilter;tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array([-hx,0,-hz, hx,0,-hz, -hx,0,hz, hx,0,hz]),3));
+  geo.setAttribute('normal',new THREE.BufferAttribute(new Float32Array([0,1,0, 0,1,0, 0,1,0, 0,1,0]),3));
+  geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array([0,0, 1,0, 0,1, 1,1]),2));
+  geo.setIndex([0,2,1,2,3,1]);geo.computeBoundingSphere();
+  const mat=new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:.88,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  const mesh=new THREE.InstancedMesh(geo,mat,16);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;mesh.renderOrder=1;mesh.visible=false;
+  return {mesh,tex,geo,mat,inScene:false};
+ })();
  const panorama=createSkyPanorama(scene,skyPanorama);
  const qualityGovernor=capture?null:makeQualityGovernor?.();
- const releaseSky=()=>{qualityGovernor?.dispose();panorama?.dispose();environment?.dispose?.();globalThis.removeEventListener?.('pagehide',onPageHide);canvas.removeEventListener?.('webglcontextlost',releaseSky);};
+ const releaseSky=()=>{qualityGovernor?.dispose();panorama?.dispose();environment?.dispose?.();contactShadow.tex.dispose();contactShadow.geo.dispose();contactShadow.mat.dispose();globalThis.removeEventListener?.('pagehide',onPageHide);canvas.removeEventListener?.('webglcontextlost',releaseSky);};
  const onPageHide=event=>{if(!event.persisted)releaseSky();};
  if(panorama||qualityGovernor||environment){globalThis.addEventListener?.('pagehide',onPageHide);canvas.addEventListener?.('webglcontextlost',releaseSky);}
 
@@ -244,10 +277,22 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
   const cullDecor=!capture&&!highView&&!isHigh;
   const ex=view.eye[0],ey=view.eye[1],ez=view.eye[2];
   const propMax2=isLow?115*115:175*175,smallMax2=isLow?70*70:110*110,petalMax2=32*32;
+  let shadowCount=0;
+  const shadowArr=contactShadow.mesh.instanceMatrix.array;
 
   for(let idx=0;idx<list.length;idx++){
    const d=list[idx],mesh=d.mesh;
    if(!mesh.sourceIndices.length)continue;
+   if(isLow&&shadowCount<16&&mesh.paintable&&(d.opacity??1)>=1&&mesh.sourceIndices.length>=36){
+    const m=d.m,fl=Math.hypot(m[0],m[1],m[2])||1,fx=m[0]/fl,fy=m[1]/fl,fz=m[2]/fl;
+    let zx=-fz,zz=fx,zl=Math.hypot(zx,zz);if(zl<1e-5){zx=0;zz=1;zl=1;}zx/=zl;zz/=zl;
+    const yx=-zz*fy,yy=zz*fx-zx*fz,yz=zx*fy,o=shadowCount*16;
+    shadowArr[o]=fx;shadowArr[o+1]=fy;shadowArr[o+2]=fz;shadowArr[o+3]=0;
+    shadowArr[o+4]=yx;shadowArr[o+5]=yy;shadowArr[o+6]=yz;shadowArr[o+7]=0;
+    shadowArr[o+8]=zx;shadowArr[o+9]=0;shadowArr[o+10]=zz;shadowArr[o+11]=0;
+    shadowArr[o+12]=m[12]+yx*.024;shadowArr[o+13]=m[13]+yy*.024;shadowArr[o+14]=m[14]+yz*.024;shadowArr[o+15]=1;
+    shadowCount++;
+   }
    const role=mesh.role;
    // Tier decorative shedding: NEVER touch road, kerbs, guardrails, turn signs,
    // scenic signboards, route guidance arrows (`role==='road'||role==='guide'`),
@@ -334,8 +379,18 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
     updateBatchSphere(batch,count);
    }
   }
+  if(isLow&&shadowCount>0){
+   contactShadow.mesh.count=shadowCount;
+   contactShadow.mesh.visible=true;
+   contactShadow.mesh.instanceMatrix.needsUpdate=true;
+   if(!contactShadow.inScene){scene.add(contactShadow.mesh);contactShadow.inScene=true;}
+  }else{
+   if(contactShadow.inScene){scene.remove(contactShadow.mesh);contactShadow.inScene=false;}
+   contactShadow.mesh.visible=false;
+   contactShadow.mesh.count=0;
+  }
   renderer.render(scene,camera);
   return {drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,effectiveQuality:quality};
  }
- return {render,renderer,scene,geometries,materials,batches,assetsReady:panorama?.ready??Promise.resolve({status:'disabled'}),get skyReady(){return Boolean(panorama?.active);},disposeSky:releaseSky};
+ return {render,renderer,scene,geometries,materials,batches,contactShadow:contactShadow.mesh,assetsReady:panorama?.ready??Promise.resolve({status:'disabled'}),get skyReady(){return Boolean(panorama?.active);},disposeSky:releaseSky};
 }

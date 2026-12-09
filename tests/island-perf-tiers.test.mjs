@@ -191,6 +191,7 @@ test('coast-island-v1 enforces monotonic tier budgets (high > medium > low), ded
       const highStats = {...stubThree.__stats()};
       assert.equal(backend.renderer.pixelRatio, 1.5);
       assert.equal(backend.renderer.shadowMap.enabled, true);
+      assert.equal(backend.contactShadow.visible, false, 'high tier uses real shadow map without contact decal');
       assert.equal(sun.shadow.mapSize.x, 1536);
       assert.equal(fill.visible, true);
 
@@ -229,6 +230,8 @@ test('coast-island-v1 enforces monotonic tier budgets (high > medium > low), ded
       const lowStats = {...stubThree.__stats()};
       assert.equal(backend.renderer.pixelRatio, 1);
       assert.equal(backend.renderer.shadowMap.enabled, false);
+      assert.equal(backend.contactShadow.visible, true, 'low tier renders unlit procedural tire/chassis contact shadow');
+      assert.ok(backend.contactShadow.count >= 1, 'low tier anchors player and visible AI karts onto asphalt');
       assert.equal(fill.visible, false);
       assert.equal(backend.scene.environment, null);
       assert.equal(lowStats.shadowPasses, 0);

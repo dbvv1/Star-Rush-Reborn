@@ -159,25 +159,25 @@ test('failed-upshift latch prevents high <-> medium oscillation until real caden
     assert.equal(tier, 'medium');
   }
 
-  // Step 5: Real workload relief — window shrinks to 960x540 (buffer area <= 80% of rejected high area)
+  // Step 5: Real workload relief — window shrinks to 1120x630 (23.44% upper-tier buffer area reduction <= 80% of rejected High area)
   // => latch unlocks and allows recovery to high after sustained fast window!
   for (let i = 0; i < 400; i++) {
     now += 15.8;
-    tier = gov.update('auto', now, 960, 540, 1.5);
+    tier = gov.update('auto', now, 1120, 630, 1.5);
   }
-  assert.equal(tier, 'high', '>=20% pixel buffer area reduction re-arms recovery');
+  assert.equal(tier, 'high', '>=20% same-tier pixel buffer area reduction (1120x630 vs 1280x720) re-arms recovery');
 
-  // Verify cadence relief path as well: fail again at 960x540, then drop cadence <= 0.90 * 15.8ms (13.8ms).
+  // Verify cadence relief path as well: fail again at 1120x630, then drop cadence <= 0.90 * 15.8ms (13.8ms).
   for (let i = 0; i < 120; i++) {
     now += 31;
-    tier = gov.update('auto', now, 960, 540, 1.5);
+    tier = gov.update('auto', now, 1120, 630, 1.5);
     if (tier === 'medium') break;
   }
   assert.equal(tier, 'medium');
   assert.equal(gov.snapshot().latched, true);
   for (let i = 0; i < 600; i++) {
     now += 13.8;
-    tier = gov.update('auto', now, 960, 540, 1.5);
+    tier = gov.update('auto', now, 1120, 630, 1.5);
   }
   assert.equal(tier, 'high', '>=10% frame cadence improvement re-arms recovery');
 });

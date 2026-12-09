@@ -48,8 +48,8 @@ export function createAutoQualityGovernor(visibility,overrides={}){
  let ringHead=0,count=0,windowSum=0,recalcCounter=0;
  let severeHead=0,severeCount=0,severeMs=0;
  let slowFrames=0,fastFrames=0,recentFastStreak=0,lastMeanMs=16.7,lastP95Ms=16.7;
- let trialFrom=-1,trialMean=0,trialP95=0;
- const rejectedMean=[0,0],rejectedP95=[0,0],rejectedArea=[0,0];
+ let trialFrom=-1,trialMean=0,trialP95=0,trialUpperArea=0;
+ const rejectedMean=[0,0],rejectedP95=[0,0],rejectedUpperArea=[0,0];
 
  function clearSevere(){severeHead=0;severeCount=0;severeMs=0;}
  function clearWindow(){ringHead=0;count=0;windowSum=0;recalcCounter=0;recentFastStreak=0;lastMeanMs=16.7;lastP95Ms=16.7;}
@@ -105,13 +105,15 @@ export function createAutoQualityGovernor(visibility,overrides={}){
 
  function downshift(now,width,height,dpr){
   if(tier===0)return false;
-  const next=tier-1;
+  const failedUpperTier=tier,next=tier-1;
   if(trialFrom===next){
    rejectedMean[next]=trialMean;
    rejectedP95[next]=trialP95;
-   rejectedArea[next]=bufferArea(tier,width,height,dpr);
+   // Compare same-tier (failedUpperTier) buffer areas so a >=20% upper-tier pixel reduction unlocks recovery.
+   rejectedUpperArea[next]=trialUpperArea||bufferArea(failedUpperTier,width,height,dpr);
   }
   trialFrom=-1;
+  trialUpperArea=0;
   tier=next;
   lastSwitchAt=now;
   slowFrames=0;
@@ -126,8 +128,8 @@ export function createAutoQualityGovernor(visibility,overrides={}){
   const latchedMean=rejectedMean[tier],latchedP95=rejectedP95[tier];
   if(!latchedMean&&!latchedP95)return true;
   if(lastMeanMs<=latchedMean*cfg.recoveryCadenceRatio&&lastP95Ms<=latchedP95*cfg.recoveryCadenceRatio)return true;
-  const area=bufferArea(tier+1,width,height,dpr);
-  return area>0&&rejectedArea[tier]>0&&area<=rejectedArea[tier]*cfg.recoveryPixelRatio;
+  const candidateUpperArea=bufferArea(tier+1,width,height,dpr);
+  return candidateUpperArea>0&&rejectedUpperArea[tier]>0&&candidateUpperArea<=rejectedUpperArea[tier]*cfg.recoveryPixelRatio;
  }
 
  resetSamples();
@@ -177,9 +179,10 @@ export function createAutoQualityGovernor(visibility,overrides={}){
      trialFrom=tier;
      trialMean=lastMeanMs;
      trialP95=lastP95Ms;
+     trialUpperArea=bufferArea(tier+1,width,height,dpr);
      rejectedMean[tier]=0;
      rejectedP95[tier]=0;
-     rejectedArea[tier]=0;
+     rejectedUpperArea[tier]=0;
      tier++;
      lastSwitchAt=now;
      fastFrames=0;
