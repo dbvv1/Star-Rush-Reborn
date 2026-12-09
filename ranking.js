@@ -3,11 +3,11 @@ let pendingRun=null,boardMode='circuit',boardLocal=false,boardRequest=0;
 const raceSave=createLocalRaceSave({storage:()=>localStorage,roadDriving,drivingRevision,trackIds:Object.keys(TRACKS)});
 function localRuns(){return raceSave.readRuns().value}
 function clearLocalSaveAttempt(){localSaveAttempt=null;$('retryLocalSave').hidden=true}
-function saveFinishedRun(run){
- const ghost=!net.room&&raceMode==='circuit'&&ghostPoints.length>10
+function saveFinishedRun(run,origin=runOrigin){
+ const ghost=origin==='player'&&!net.room&&raceMode==='circuit'&&ghostPoints.length>10
   ?{time:raceClock(),points:ghostPoints.map(p=>[...p]),splits:[...raceSplits],laps:[...lapTimes],date:gameClock.wallNow()}:null;
- let name='本机车手';try{name=localStorage.getItem('star-rush-name')||name}catch(e){}
- const input={run:{...run},name,dnf:raceDNF,ghost};
+ let name='本机车手';if(origin==='player')try{name=localStorage.getItem('star-rush-name')||name}catch(e){}
+ const input={run:{...run},name,dnf:raceDNF,ghost,origin};
  localSaveAttempt={input,receipt:raceSave.finish(input),note:''};
 }
 function retryableLocalSave(result){return !result.ok&&(result.status==='read-failed'||result.status==='write-failed')}
@@ -20,11 +20,11 @@ function showLocalSaveReceipt(){
  if(focused&&button.hidden)$('retryBtn').focus();
 }
 function retryLocalSave(){
- if(state!=='finished'||!localSaveAttempt)return;
+ if(state!=='finished'||!localSaveAttempt||localSaveAttempt.input.origin!=='player')return;
  const {input,receipt}=localSaveAttempt;
  // Successful items are never rewritten; keep the original completion snapshot.
- if(retryableLocalSave(receipt.record))receipt.record=raceSave.appendRun(input.run,input.name);
- if(retryableLocalSave(receipt.ghost))receipt.ghost=raceSave.saveBestGhost(input.run.track,input.ghost);
+ if(retryableLocalSave(receipt.record))receipt.record=raceSave.appendRun(input.run,input.name,input.origin);
+ if(retryableLocalSave(receipt.ghost))receipt.ghost=raceSave.saveBestGhost(input.run.track,input.ghost,input.origin);
  showLocalSaveReceipt();
 }
 $('retryLocalSave').onclick=retryLocalSave;
@@ -41,7 +41,7 @@ function chooseMode(mode){if(roadDriving&&mode!=='circuit')return;raceMode=mode;
 $('circuitMode').onclick=()=>chooseMode('circuit');$('endlessMode').onclick=()=>chooseMode('endless');
 try{$('racerName').value=localStorage.getItem('star-rush-name')||''}catch(e){}
 $('submitRun').onclick=async()=>{
- if(roadDriving||!pendingRun||!localSaveAttempt)return;
+ if(roadDriving||runOrigin!=='player'||!pendingRun||!localSaveAttempt||localSaveAttempt.input.origin!=='player')return;
  const name=$('racerName').value.trim().slice(0,16)||'匿名车手',run={...pendingRun},attempt=localSaveAttempt;
  const current=()=>state==='finished'&&localSaveAttempt===attempt&&pendingRun?.id===run.id;
  try{localStorage.setItem('star-rush-name',name)}catch(e){}

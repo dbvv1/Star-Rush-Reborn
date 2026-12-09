@@ -10,12 +10,12 @@ import {clientSource} from '../build.mjs';
 const track='coast-reborn';
 const run={id:'old',mode:'circuit',track,seed:73121,distance:4800,timeMs:140000,score:0,name:'Old driver'};
 const ghost={time:140,points:[[0,0,0,0,0],[130,4800,0,0,0]],splits:[40,80,140],laps:[140],date:1};
-const hooks=`window.saveQA={start,finish,goHome,loadBoard,getBestGhost,
- get profileName(){return profile.name},get attempt(){return localSaveAttempt},get state(){return state},get pending(){return pendingRun},get ghost(){return ghostRun},
+const hooks=`window.saveQA={start,finish,goHome,reset,loadBoard,getBestGhost,frame,physics,updateRaceFeatures,updateDrivingAssists,
+ get profileName(){return profile.name},get attempt(){return localSaveAttempt},get state(){return state},get pending(){return pendingRun},get ghost(){return ghostRun},get origin(){return runOrigin},set origin(v){runOrigin=v},get demo(){return demoDriving},set demo(v){demoDriving=v},get ghostCount(){return ghostPoints.length},get bests(){return {highScore,bestScore}},
  complete(dnf=false){start();state='running';elapsed=120;player.s=raceDistance();player.timePenalty=0;raceDNF=dnf;
   ghostPoints=Array.from({length:12},(_,i)=>[i*10,i*400,0,0,0]);raceSplits=[40,80,120];lapTimes=[120];finish()},
- mutateAfterFinish(){ghostPoints[0][1]=999999;raceSplits[0]=999999;profile.name='Changed after finish';try{localStorage.setItem('star-rush-name','Changed stored name after finish')}catch(e){}},
- localBoard(){boardLocal=true;return loadBoard()}};`;
+ finishCurrent({time=80,score=9500,dnf=false}={}){state='running';elapsed=time;player.s=dnf?120:raceDistance();player.score=score;player.timePenalty=0;raceDNF=dnf;raceSplits=[time/3,time*2/3,time];lapTimes=[time];finish()},
+ mutateAfterFinish(){ghostPoints[0][1]=999999;raceSplits[0]=999999;profile.name='Changed after finish';try{localStorage.setItem('star-rush-name','Changed stored name after finish')}catch(e){}},localBoard(){boardLocal=true;return loadBoard()}};`;
 const compiled=new Map();
 async function environment(model){
  if(!compiled.has(model))compiled.set(model,(await build({stdin:{contents:clientSource(hooks,model),resolveDir:process.cwd()},bundle:true,write:false,format:'iife',target:'es2022',logLevel:'silent'})).outputFiles[0].text);
@@ -37,7 +37,7 @@ async function environment(model){
 
 test('adopted module body retains exact fixed source and MIT notice',()=>{
  const source=readFileSync('local-race-save.mjs','utf8'),body=source.slice(source.indexOf('*/\n')+3);
- assert.equal(createHash('sha256').update(body).digest('hex'),'1d53967731cc8b7c8f6d13a22be1a683ae5ae7f87d8ae4b079820539ab4bcd41');
+ assert.equal(createHash('sha256').update(body).digest('hex'),'5e7bbef61bbd2e4c503e4a19f7e9a0e9f0f94d6e736e97b8833e0d3956504de7');
  assert.match(source,/MIT License/);assert.match(source,/Copyright \(c\) 2026 dbvv1/);
 });
 
@@ -102,4 +102,116 @@ test('result receipt has a specific visible rule independent of compact intro hi
   assert.equal(panel.querySelector('.hero-title').nextElementSibling,note);assert.equal(note.nextElementSibling,retry);assert.equal(retry.nextElementSibling,panel.querySelector('.results'));
   for(const id of ['resultGrid','racerName','submitRun','retryBtn','newRouteBtn'])assert(panel.contains(w.document.getElementById(id)),id+' remains in scrollable result panel');
  }finally{await w.happyDOM.close()}
+});
+
+for(const model of ['road','legacy'])test(model+' RunOrigin isolation: full demo, countdown/mid-race takeover, replay, programmatic demo and subsequent player run',async t=>{
+ const e=await environment(model),{w,q,$,data,writes,runsKey,ghostKey,seed}=e;
+ t.after(()=>w.happyDOM.close());
+ const distKey=model==='road'?'star-rush-best-distance-road-v2':'star-rush-best-distance';
+ const scoreKey=model==='road'?'star-rush-best-score-road-v2':'star-rush-best-score';
+ let frameNo=0,uploads=0;
+ w.fetch=async url=>{if(String(url).includes('/api/leaderboard')){uploads++;return new Response('{}',{status:200})}throw Error('offline')};
+ const stepFrames=n=>{for(let i=0;i<n;i++)q.frame(++frameNo*1000/60,1/60,false)};
+ const pressKey=code=>{
+  w.dispatchEvent(new w.KeyboardEvent('keydown',{code,bubbles:true}));
+  w.dispatchEvent(new w.KeyboardEvent('keyup',{code,bubbles:true}));
+ };
+ const prepareSeeded=()=>{
+  seed();data.set(distKey,'100');data.set(scoreKey,'200');writes.length=0;uploads=0;
+  $('eventType').value='timeTrial';$('eventType').onchange({target:$('eventType')});
+  return {beforeData:JSON.stringify([...data]),beforeBests:JSON.parse(JSON.stringify(q.bests))};
+ };
+ const assertDemoIsolated=(snap,expectedOrigin='attract-demo',notePattern=/自动试驾/)=>{
+  assert.equal(q.state,'finished');
+  assert.equal(q.origin,expectedOrigin);
+  assert.equal(q.ghostCount,0,'non-player run must not retain sampled ghost points');
+  assert.equal(q.attempt.input.origin,expectedOrigin);
+  assert.equal(q.attempt.input.ghost,null);
+  assert.deepEqual(JSON.parse(JSON.stringify(q.attempt.receipt)),{record:{ok:true,status:'skipped'},ghost:{ok:true,status:'skipped'}});
+  assert.equal(q.pending,null);
+  assert.equal($('submitRun').disabled,true);
+  assert.equal($('retryLocalSave').hidden,true);
+  assert.equal($('resultNote').classList.contains('save-failed'),false);
+  assert.match($('resultNote').textContent,notePattern);
+  assert.match($('resultNote').textContent,/成绩本次不保存；幽灵本次不保存。/);
+  assert.deepEqual(JSON.parse(JSON.stringify(q.bests)),snap.beforeBests,'in-memory highScore/bestScore must not increase on non-player finish');
+  assert.deepEqual(writes,[],'non-player finish must write zero localStorage keys');
+  assert.equal(JSON.stringify([...data]),snap.beforeData,'stored runs, best ghost, distance and score remain byte-identical');
+ };
+
+ // 1. Full #demoBtn attract-demo run (faster than stored 140s best ghost)
+ let snap=prepareSeeded();
+ $('demoBtn').click();
+ assert.equal(q.state,'countdown');assert.equal(q.demo,true);assert.equal(q.origin,'attract-demo');
+ stepFrames(200);assert.equal(q.state,'running');
+ stepFrames(30);assert.equal(q.ghostCount,0,'demo frames never sample ghostPoints');
+ q.finishCurrent({time:75,score:8888});
+ assertDemoIsolated(snap,'attract-demo',/自动试驾/);
+ await $('submitRun').onclick();assert.equal(uploads,0);assert.deepEqual(writes,[]);
+
+ // 2. Countdown takeover via keyboard keydown on Window (also exercises e.target?.closest null-safety)
+ snap=prepareSeeded();
+ $('demoBtn').click();
+ assert.equal(q.state,'countdown');
+ pressKey('ArrowLeft');
+ assert.equal(q.demo,false,'countdown keydown releases demo autopilot');
+ assert.equal(q.origin,'attract-demo','countdown takeover stays latched to attract-demo');
+ stepFrames(200);assert.equal(q.state,'running');
+ stepFrames(30);assert.equal(q.ghostCount,0);
+ q.finishCurrent({time:78,score:7777});
+ assertDemoIsolated(snap,'attract-demo',/自动试驾/);
+
+ // 3. Mid-race takeover via WASD / arrow key after demo has already driven several frames
+ snap=prepareSeeded();
+ $('demoBtn').click();
+ stepFrames(210);assert.equal(q.state,'running');assert.equal(q.demo,true);
+ pressKey('KeyD');
+ assert.equal(q.demo,false,'mid-race direction key takes over steering');
+ assert.equal(q.origin,'attract-demo','mid-race takeover cannot launder session into player origin');
+ stepFrames(40);assert.equal(q.ghostCount,0);
+ q.finishCurrent({time:72,score:9999});
+ assertDemoIsolated(snap,'attract-demo',/自动试驾/);
+
+ // 4. Explicit 'replay' origin skips recording, purge any prior samples, and skips writes
+ snap=prepareSeeded();
+ $('startBtn').click();stepFrames(210);assert.equal(q.state,'running');assert.equal(q.origin,'player');
+ stepFrames(20);assert(q.ghostCount>0,'ordinary player frames sample ghostPoints');
+ q.origin='replay';stepFrames(10);
+ assert.equal(q.ghostCount,0,'switching to replay purges ghostPoints and stops sampling');
+ q.finishCurrent({time:68,score:9100});
+ assertDemoIsolated(snap,'replay',/回放演示/);
+
+ // 5. Programmatic demoDriving=true on any single frame latches attract-demo until reset/start/goHome
+ snap=prepareSeeded();
+ $('startBtn').click();stepFrames(210);stepFrames(20);assert(q.ghostCount>0);
+ q.demo=true;q.updateDrivingAssists(1/60);q.demo=false;stepFrames(15);
+ assert.equal(q.origin,'attract-demo','single demoDriving=true frame latches attract-demo');
+ assert.equal(q.ghostCount,0,'latched attract-demo purges prior player ghostPoints');
+ q.finishCurrent({time:64,score:9600});
+ assertDemoIsolated(snap,'attract-demo',/自动试驾/);
+
+ // 6. Subsequent real player runs after goHome(), reset() and start() restore normal persistence
+ q.goHome();assert.equal(q.origin,'player');assert.equal(q.demo,false);
+ q.demo=true;q.origin='attract-demo';q.reset(false);assert.equal(q.origin,'player');assert.equal(q.demo,false);
+ $('startBtn').click();assert.equal(q.origin,'player');assert.equal(q.demo,false);
+ stepFrames(210);assert.equal(q.state,'running');
+ stepFrames(90);assert(q.ghostCount>10,'real player run samples ghostPoints');
+ q.finishCurrent({time:96,score:6400});
+ assert.equal(q.state,'finished');assert.equal(q.origin,'player');
+ assert.equal(q.attempt.input.origin,'player');
+ assert.equal(q.attempt.receipt.record.status,'saved');
+ assert.equal(q.attempt.receipt.ghost.status,'saved');
+ assert.equal(JSON.parse(data.get(runsKey)).length,2);
+ assert.equal(JSON.parse(data.get(runsKey)).at(-1).timeMs,96000);
+ assert.equal(JSON.parse(data.get(ghostKey)).time,96);
+ assert(Number(data.get(distKey))>=1876,'real player finish updates best distance');
+ assert.equal(Number(data.get(scoreKey)),6400,'real player finish updates best score');
+ if(model==='legacy'){
+  assert.ok(q.pending,'legacy real player run produces uploadable pendingRun');
+  assert.equal($('submitRun').disabled,false);
+ }else{
+  assert.equal(q.pending,null);
+  assert.equal($('submitRun').disabled,true);
+ }
+ assert.deepEqual(e.errors,[]);
 });

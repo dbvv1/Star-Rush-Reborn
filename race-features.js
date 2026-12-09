@@ -1,4 +1,4 @@
-let raceBots=[],demoDriving=false,assistedSteer=null,renderStats={drawCalls:0,triangles:0},raceDNF=false;
+let raceBots=[],assistedSteer=null,renderStats={drawCalls:0,triangles:0},raceDNF=false;
 let ghostRun=null,ghostNode=null,ghostPose=null,ghostCursor=0,ghostPoints=[],ghostClock=0,raceSplits=[],lapTimes=[],nextSector=1,nextLap=1,firstFinish=null,featureClock=0;
 const rivalNames=['Aoi / AI','Haru / AI','Rin / AI'],rivalPaint=['#f0a7c8','#b6a7e6','#f1cd90'];
 const routeArrowMeshes=['#a5dbe6','#f0b7c3'].map(col=>{const c=new Collector();bar(c,[-.6,.03,-.38],[.1,.03,0],.055,col);bar(c,[.1,.03,0],[-.6,.03,.38],.055,col);return c.finish()});
@@ -6,6 +6,7 @@ const routeArrows=Array.from({length:9},()=>new Node(routeArrowMeshes[0]));for(c
 function ghostKey(){return 'star-rush-best-reborn-'+(roadDriving?drivingRevision+'-':'')+activeTrackId}
 function getBestGhost(){const saved=raceSave.readGhost(activeTrackId);if(!saved.ok)announce('本机幽灵不可用',saved.status==='invalid-data'?'现有数据异常，未覆盖；本局不显示幽灵。':'暂时无法读取；本局不显示幽灵。',3);return saved.value}
 function prepareRaceFeatures(){
+ if(typeof demoDriving!=='undefined'&&demoDriving)runOrigin='attract-demo';
  raceBots=[];raceDNF=false;firstFinish=null;ghostRun=getBestGhost();ghostPose=null;ghostCursor=0;ghostPoints=[];ghostClock=0;raceSplits=[];lapTimes=[];nextSector=1;nextLap=1;featureClock=0;
  $('resultGrid').replaceChildren();$('splitLabel').textContent='SECTOR 1 / 3';$('splitDelta').textContent='';$('lapTimeLabel').textContent='';$('coach').hidden=eventType!=='practice';
  if(raceMode==='circuit'&&eventType==='race'&&!net.room){player.l=-1.8;for(let i=0;i<3;i++){const model=cloneCar(i);model.root.tint=rivalPaint[i];raceBots.push({s:-3.8*Math.floor((i+1)/2),l:(i%2?1:-1)*1.9,speed:0,vS:0,vL:0,spin:0,roadSteer:0,yaw:0,color:rivalPaint[i],name:rivalNames[i],node:model.root,finishAt:null,index:i})}}
@@ -34,11 +35,12 @@ function stepRoadRival(bot,dt){
  if(bot.s>=raceDistance()){bot.s=raceDistance();bot.finishAt=elapsed;firstFinish??=elapsed}
 }
 function updateRaceFeatures(dt){
+ if(demoDriving)runOrigin='attract-demo';if(runOrigin!=='player'&&ghostPoints.length)ghostPoints=[];
  for(const bot of raceBots){if(bot.finishAt!==null)continue;if(roadDriving){stepRoadRival(bot,dt);continue;}let curve=0;for(let d=15;d<=65;d+=10)curve=Math.max(curve,Math.abs(road(bot.s+d).curv));const target=clamp(Math.sqrt(24/Math.max(.004,curve)),24,53)*(1-bot.index*.028);bot.speed=mix(bot.speed,target,1-Math.exp(-dt*(bot.speed>target?3:1.2)));const curv=road(bot.s+20).curv;let lane=Math.sign(curv)*1.6+Math.sin(bot.s*.012+bot.index)*.45;
   for(const ch of chunks.values())for(const e of ch.entities){if(e.kind!=='barrier'&&e.kind!=='cone')continue;const s=e.s+(e.ds||0),l=e.l+(e.dl||0),ahead=courseDelta(s,bot.s);if(ahead>0&&ahead<28&&Math.abs(lane-l)<2.1)lane=l>0?-2.8:2.8;}
   const old=bot.l;bot.l=mix(bot.l,lane,1-Math.exp(-dt*2.3));bot.yaw=Math.atan2((bot.l-old)/dt,Math.max(5,bot.speed))+clamp(curv*12,-.4,.4);bot.s+=bot.speed*dt;if(bot.s>=raceDistance()){bot.s=raceDistance();bot.finishAt=elapsed;firstFinish??=elapsed}
  }
- if(raceMode==='circuit'&&!net.room){ghostClock+=dt;if(ghostClock>=.1){ghostClock=0;ghostPoints.push([Number(raceClock().toFixed(3)),Number(player.s.toFixed(3)),Number(player.l.toFixed(3)),Number(player.yaw.toFixed(4)),Number(player.jump.toFixed(3))])}}
+ if(runOrigin==='player'&&raceMode==='circuit'&&!net.room){ghostClock+=dt;if(ghostClock>=.1){ghostClock=0;ghostPoints.push([Number(raceClock().toFixed(3)),Number(player.s.toFixed(3)),Number(player.l.toFixed(3)),Number(player.yaw.toFixed(4)),Number(player.jump.toFixed(3))])}}
  if(raceMode==='circuit'){
   while(player.s>=nextSector*CIRCUIT_LENGTH/3&&nextSector<=trackInfo().laps*3){raceSplits.push(raceClock());const best=ghostRun?.splits?.[nextSector-1];$('splitLabel').textContent='SECTOR '+((nextSector-1)%3+1)+' / 3';if(best){const delta=raceClock()-best;$('splitDelta').textContent=(delta>0?'+':'−')+Math.abs(delta).toFixed(2)+' s';$('splitDelta').style.color=delta>0?'#f1b8c6':'#b9edcf'}else $('splitDelta').textContent='分段 '+formatTime(raceClock()-(raceSplits[nextSector-2]||0));nextSector++}
   if(player.s>=nextLap*CIRCUIT_LENGTH){const previous=lapTimes.reduce((a,b)=>a+b,0);lapTimes.push(raceClock()-previous);$('lapTimeLabel').textContent='上一圈 '+formatTime(lapTimes.at(-1));if(nextLap<trackInfo().laps)announce('LAP '+(nextLap+1),'上一圈 '+formatTime(lapTimes.at(-1)),1.5);nextLap++}
@@ -110,7 +112,7 @@ function updateDiagnostics(now,dt){
  $('diagnostics').textContent='REBORN / '+(software?'Canvas compatibility':'Three.js WebGL 2')+'\nFPS '+Math.round(1000/(avg||16.7))+' | frame p95 '+p95.toFixed(1)+' ms\n'+(software?'WebGL draw/triangles: n/a':'Draw '+renderStats.drawCalls+' | triangles '+renderStats.triangles)+'\nState '+state+' | event '+eventType+'\ns '+player.s.toFixed(1)+' / '+raceDistance().toFixed(1)+' | l '+player.l.toFixed(2)+'\nspeed '+(player.speed*3.6).toFixed(1)+' km/h\nsteer '+steering.toFixed(2)+' | slip '+(wrapAngle(player.yaw-player.velocityYaw)*180/Math.PI).toFixed(1)+'°\ndrift '+player.driftPhase+' | small '+player.smallJets+' | nitro '+player.nitro+'\nready '+(net.ready?'yes':'no')+' | peers '+net.peers.size+(audio?.rail?'\nrail '+Object.values(audio.rail.status().states).join('/')+' | '+audio.rail.status().last+' #'+audio.rail.status().played:'');
 }
 function updateDrivingAssists(dt){
- assistedSteer=null;
+ assistedSteer=null;if(demoDriving)runOrigin='attract-demo';
  if(demoDriving&&state==='running'){
   if(roadDriving){const controls=roadDriverControls(player);assistedSteer=controls.steer;input.brake=controls.brake;input.gas=controls.gas;return;}
 

@@ -29,6 +29,11 @@ const number = value => typeof value === 'number' && Number.isFinite(value) && v
 const integer = value => number(value) && Number.isSafeInteger(value);
 const skipped = () => ({ok: true, status: 'skipped'});
 const failure = (status, key) => ({ok: false, status, key});
+export const RUN_ORIGINS = Object.freeze(['player', 'attract-demo', 'replay']);
+const resolveOrigin = value => {
+  const origin = object(value) ? value.origin : value;
+  return origin === undefined ? 'player' : origin;
+};
 
 /** Single active writer, synchronous Web Storage. storage is lazy: its getter can throw. */
 export function createLocalRaceSave({storage, roadDriving, drivingRevision = 'road-v2', trackIds}) {
@@ -84,7 +89,8 @@ export function createLocalRaceSave({storage, roadDriving, drivingRevision = 'ro
     return read(ghostKey(track), validGhost, null);
   }
 
-  function appendRun(run, name) {
+  function appendRun(run, name, origin) {
+    if (resolveOrigin(origin) !== 'player') return skipped();
     const candidate = {...run, name};
     if (!validRun(candidate)) return failure('invalid-input', runsKey);
     const previous = readRuns();
@@ -99,7 +105,8 @@ export function createLocalRaceSave({storage, roadDriving, drivingRevision = 'ro
     return write(runsKey, [...previous.value, candidate].slice(-100));
   }
 
-  function saveBestGhost(track, ghost) {
+  function saveBestGhost(track, ghost, origin) {
+    if (resolveOrigin(origin) !== 'player') return skipped();
     if (!tracks.has(track) || !validGhost(ghost)) return failure('invalid-input');
     const previous = readGhost(track);
     if (!previous.ok) return failure(previous.status, previous.key);
@@ -109,12 +116,12 @@ export function createLocalRaceSave({storage, roadDriving, drivingRevision = 'ro
     return write(previous.key, ghost);
   }
 
-  function finish({run, name, ghost = null, dnf = false}) {
-    if (dnf) return {record: skipped(), ghost: skipped()};
-    const record = appendRun(run, name);
+  function finish({run, name, ghost = null, dnf = false, origin = 'player'}) {
+    if (dnf || origin !== 'player') return {record: skipped(), ghost: skipped()};
+    const record = appendRun(run, name, origin);
     // Independent receipts intentionally expose partial success. Do not roll back
     // the successful key, or overwrite a prior record to pretend atomicity.
-    const ghostResult = ghost === null ? skipped() : saveBestGhost(run?.track, ghost);
+    const ghostResult = ghost === null ? skipped() : saveBestGhost(run?.track, ghost, origin);
     return {record, ghost: ghostResult};
   }
 

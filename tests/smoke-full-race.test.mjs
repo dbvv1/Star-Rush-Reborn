@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {Window} from 'happy-dom';
 import {parseSmokeArgs,installRaceObserver,validateFullRace,runFullRace,validateRaceCandidate,verifyRaceRestart} from './smoke-full-race.mjs';
-const result=()=>({event:'已完赛',time:'01:30.00',label:'1 圈用时',lap:'LAP 1 / 1 · 剩余 0 m',position:'POS 4 / 4',rows:[{name:'1. Bot A',time:'01:29.00'},{name:'2. Bot B',time:'01:29.50'},{name:'3. Bot C',time:'01:29.80'},{name:'4. Driver（你）',time:'01:30.00'}],saves:[{track:'coast-reborn',mode:'circuit',seed:73121,timeMs:90000,distance:2000}]});
+const result=()=>({event:'已完赛',time:'01:30.00',label:'1 圈用时',lap:'LAP 1 / 1 · 剩余 0 m',position:'POS 4 / 4',rows:[{name:'1. Bot A',time:'01:29.00'},{name:'2. Bot B',time:'01:29.50'},{name:'3. Bot C',time:'01:29.80'},{name:'4. Driver（你）',time:'01:30.00'}],saves:[],ghost:null});
 const receipt=()=>({closure:{kind:'player-finish-snapshot',startMs:100,samples:[{atMs:100,ticks:500,result:result()},{atMs:1100,ticks:500,result:result()}]},started:true,finished:true,violations:[],startMs:10,endMs:100,initialLap:'LAP 1 / 1 · 剩余 2000 m',frames:[{fromMs:10,toMs:30,phase:'countdown'},{fromMs:30,toMs:70,phase:'running'},{fromMs:70,toMs:100,phase:'finished'}],result:result()});
 test('options reject missing, invalid and virtual capture inputs',()=>{
  assert.deepEqual(parseSmokeArgs([]),{fullRace:false,timeoutMs:900000,path:'/'});
@@ -16,22 +16,23 @@ test('full coverage yields whole-run cadence',()=>{
 });
 test('missing, truncated, invalid, interrupted and non-terminal records fail closed',()=>{
  assert.throws(()=>validateFullRace());
- for(const mutate of [r=>r.started=false,r=>r.finished=false,r=>r.frames=[],r=>r.frames[1].fromMs++,r=>r.frames[1].toMs=NaN,r=>r.endMs++,r=>r.frames[1].phase='paused',r=>r.violations.push('hidden'),r=>r.result.event='未完赛',r=>r.result.rows.pop(),r=>r.result.rows[0].time='比赛中',r=>r.result.rows[0].time='未完赛',r=>r.result.rows[0].time='01:59.00',r=>r.result.position='POS 1 / 4',r=>r.result.saves=[],r=>r.result.saves[0].timeMs=1000,r=>r.result.saves[0].distance=3,r=>delete r.initialLap]) {
+ for(const mutate of [r=>r.started=false,r=>r.finished=false,r=>r.frames=[],r=>r.frames[1].fromMs++,r=>r.frames[1].toMs=NaN,r=>r.endMs++,r=>r.frames[1].phase='paused',r=>r.violations.push('hidden'),r=>r.result.event='未完赛',r=>r.result.rows.pop(),r=>r.result.rows[0].time='比赛中',r=>r.result.rows[0].time='未完赛',r=>r.result.rows[0].time='01:59.00',r=>r.result.position='POS 1 / 4',r=>r.result.saves=null,r=>r.result.saves=[{track:'coast-reborn',mode:'circuit',seed:73121,timeMs:90000,distance:2000}],r=>r.result.ghost='{"time":90}',r=>r.result.time='00:00.00',r=>delete r.initialLap]) {
   const r=receipt();mutate(r);assert.throws(()=>validateFullRace(r));
  }
 });
-test('actual serialized observer captures every scheduled interval through result',()=>{
+test('actual serialized observer captures every scheduled interval through result without demo persistence',()=>{
  const r=result(), elements={};
  for(const id of ['welcome','countdown','finished','paused','error']) elements[id]={hidden:true};
  elements.welcome.hidden=false;
  for(const [id,textContent] of Object.entries({lapLabel:'LAP 1 / 1 · 剩余 2000 m',eventLabel:r.event,resultDistance:r.time,resultMainLabel:r.label,localPosition:r.position})) elements[id]={textContent};
  elements.qualitySetting={value:'high'};
- const queue=[], context={window:{starSideStatus:{ticks:500}},document:{addEventListener(){},removeEventListener(){},hidden:false,getElementById:id=>elements[id],querySelectorAll:()=>r.rows.map(row=>({querySelector:tag=>({textContent:tag==='span'?row.name:row.time})}))},localStorage:{getItem:()=>JSON.stringify(r.saves)},requestAnimationFrame:fn=>queue.push(fn)};
+ const queue=[], context={window:{starSideStatus:{ticks:500}},document:{addEventListener(){},removeEventListener(){},hidden:false,getElementById:id=>elements[id],querySelectorAll:()=>r.rows.map(row=>({querySelector:tag=>({textContent:tag==='span'?row.name:row.time})}))},localStorage:{getItem:()=>null},requestAnimationFrame:fn=>queue.push(fn)};
  vm.runInNewContext(`(${installRaceObserver.toString()})()`,context);
  queue.shift()(0);assert.equal(context.window.__fullRaceSmoke.started,false);
  elements.welcome.hidden=true;elements.countdown.hidden=false;queue.shift()(10);queue.shift()(30);
  elements.countdown.hidden=true;queue.shift()(70);elements.finished.hidden=false;queue.shift()(100);queue.shift()(600);queue.shift()(1100);
  const observed=JSON.parse(JSON.stringify(context.window.__fullRaceSmoke));
+ assert.deepEqual(observed.result.saves,[]);assert.equal(observed.result.ghost,null);
  assert.equal(validateFullRace(observed).samples,3);assert.equal(queue.length,0);
 });
 test('timeout retains partial receipt and never marks completion',async()=>{

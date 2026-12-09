@@ -33,7 +33,8 @@ export function installRaceObserver() {
   let previous=null;
   const snapshot=()=>({event:text('eventLabel'),time:text('resultDistance'),label:text('resultMainLabel'),lap:text('lapLabel'),position:text('localPosition'),
     rows:[...document.querySelectorAll('#resultGrid .result-row')].map(row=>({name:row.querySelector('span')?.textContent,time:row.querySelector('b')?.textContent})),
-    saves:JSON.parse(localStorage.getItem('star-rush-runs-road-v2')||'[]')});
+    saves:JSON.parse(localStorage.getItem('star-rush-runs-road-v2')||'[]'),
+    ghost:localStorage.getItem('star-rush-best-reborn-road-v2-coast-reborn')});
   const visibility=()=>{if(receipt.started&&!receipt.finished&&document.hidden)receipt.violations.push('document hidden');};
   document.addEventListener('visibilitychange',visibility);
   const observe=now=>{
@@ -117,11 +118,11 @@ export function validateFullRace(receipt) {
   assert.equal(r.position,`POS ${playerIndex+1} / 4`,'HUD/result position mismatch');
   const distance=Number(receipt.initialLap?.match(/剩余 (\d+) m$/)?.[1]);
   assert.ok(distance>0,'initial full circuit distance required');
-  assert.equal(r.saves?.length,1,'fresh context must save exactly one completed run');
-  const run=r.saves[0];
-  assert.ok(run.track==='coast-reborn'&&run.mode==='circuit'&&run.seed===73121&&run.timeMs>0&&run.distance>=distance-1,'completed local record required');
   const [minutes,seconds]=r.time.split(':').map(Number);
-  assert.ok(Math.abs(run.timeMs-(minutes*60+seconds)*1000)<=10,'local time/result mismatch');
+  assert.ok(minutes*60+seconds>0,'positive finish time required');
+  assert.ok(Array.isArray(r.saves),'local save observation required');
+  assert.equal(r.saves.length,0,'demo drive must not save completed run records');
+  assert.equal(r.ghost??null,null,'demo drive must not save or overwrite best ghost');
   const intervals=frames.map(frame=>frame.toMs-frame.fromMs).sort((a,b)=>a-b);
   const percentile=p=>intervals[Math.ceil(intervals.length*p)-1];
   return {scope:'real-time-browser-raf-cadence-countdown-through-result',samples:frames.length,

@@ -21,7 +21,7 @@ assert(frames.length);frames.shift()(16.67);assert(draws>100);assert.equal(error
 await window.happyDOM.close();
 const w=new Window({url:'https://race.test/',settings:{disableIframePageLoading:true,handleDisabledFileLoadingAsSuccess:true}});w.console.error=(...a)=>errors.push(a.map(String).join(' '));w.requestAnimationFrame=()=>1;w.fetch=window.fetch;w.HTMLCanvasElement.prototype.getContext=window.HTMLCanvasElement.prototype.getContext;
 Object.defineProperties(w.HTMLElement.prototype,{clientWidth:{get(){return 1280}},clientHeight:{get(){return 720}}});w.document.write(readFileSync('game-shell.html','utf8').replace('<!--GAME_SCRIPT-->','').replace(/<iframe[^>]*id="spotifyPlayer"[^>]*><\/iframe>/g,'<div id="spotifyPlayer"></div>'));
-const hooks=`\nwindow.qa={drawSoftware,player,input,controlEdges,VehicleModel,physics,resolveContacts,beginDrift,endDrift,reset,start,finish,pauseGame,goHome,prepareRaceFeatures,updateRaceFeatures,updateHUD,updateCoach,routePreview,updateDrivingAssists,refreshControls,road,atRoad,trackInfo,raceDistance,sceneFrame,renderRaceFeatures,frame,get state(){return state},get elapsed(){return elapsed},get bots(){return raceBots},get chunks(){return chunks},renderList(){drawList.length=0;collect(world);return drawList},signboardConsumers(){const result=[];for(const id of Object.keys(TRACKS)){activeTrackId=id;rebuildCircuit();routeSeed=id==='coast-reborn'?73121:95276;const directions=['left','right'];for(let k=0;k<Math.ceil(CIRCUIT_LENGTH/40);k++){const chunk=chunkMesh(k);function walk(n){for(const direction of directions)if(n.mesh===scenicProp(direction))result.push({track:id,k,direction,data:Array.from(n.mesh.sourceData),indices:Array.from(n.mesh.sourceIndices)});n.children.forEach(walk)}walk(chunk.node)}}activeTrackId='coast-reborn';reset(false);return result},get settings(){return settings},get profile(){return profile},get ghostNode(){return ghostNode},get ghostRun(){return ghostRun},get ghostPose(){return ghostPose},get splits(){return raceSplits},get circuitSamples(){return circuitSamples},set state(v){state=v},set event(v){eventType=v},set demo(v){demoDriving=v},set assisted(v){assistedSteer=v},choose(id){activeTrackId=id;raceMode='circuit';reset(false)},get tracks(){return TRACKS},clearKeys};`;
+const hooks=`\nwindow.qa={drawSoftware,player,input,controlEdges,VehicleModel,physics,resolveContacts,beginDrift,endDrift,reset,start,finish,pauseGame,goHome,prepareRaceFeatures,updateRaceFeatures,updateHUD,updateCoach,routePreview,updateDrivingAssists,refreshControls,road,atRoad,trackInfo,raceDistance,sceneFrame,renderRaceFeatures,frame,get state(){return state},get elapsed(){return elapsed},get origin(){return runOrigin},get bots(){return raceBots},get chunks(){return chunks},renderList(){drawList.length=0;collect(world);return drawList},signboardConsumers(){const result=[];for(const id of Object.keys(TRACKS)){activeTrackId=id;rebuildCircuit();routeSeed=id==='coast-reborn'?73121:95276;const directions=['left','right'];for(let k=0;k<Math.ceil(CIRCUIT_LENGTH/40);k++){const chunk=chunkMesh(k);function walk(n){for(const direction of directions)if(n.mesh===scenicProp(direction))result.push({track:id,k,direction,data:Array.from(n.mesh.sourceData),indices:Array.from(n.mesh.sourceIndices)});n.children.forEach(walk)}walk(chunk.node)}}activeTrackId='coast-reborn';reset(false);return result},get settings(){return settings},get profile(){return profile},get ghostNode(){return ghostNode},get ghostRun(){return ghostRun},get ghostPose(){return ghostPose},get splits(){return raceSplits},get circuitSamples(){return circuitSamples},set state(v){state=v},set event(v){eventType=v},set demo(v){demoDriving=v},set assisted(v){assistedSteer=v},choose(id){activeTrackId=id;raceMode='circuit';reset(false)},get tracks(){return TRACKS},clearKeys};`;
 const compiled=await build({stdin:{contents:clientSource(hooks,'legacy'),resolveDir:process.cwd(),loader:'js'},bundle:true,write:false,format:'iife',target:'es2022',logLevel:'silent'});w.eval(compiled.outputFiles[0].text);assert.equal(errors.length,0,errors.join('\n'));const q=w.qa;assert(q,'initialization must reach QA hooks');
 // The opening experiment changes only three boost removals and one lane.
 q.choose('coast-reborn');
@@ -145,12 +145,35 @@ const results=[];
 for(const id of Object.keys(q.tracks)){
  q.choose(id);q.event='timeTrial';q.state='running';q.prepareRaceFeatures();q.player.l=0;q.demo=true;let maxL=0,steps=0;
  for(;steps<120*240&&q.state==='running';steps++){q.updateDrivingAssists(1/120);q.physics(1/120);assert(Number.isFinite(q.player.s)&&Number.isFinite(q.player.yaw));maxL=Math.max(maxL,Math.abs(q.player.l))}
- results.push({track:id,state:q.state,time:+q.elapsed.toFixed(2),distance:Math.round(q.raceDistance()),maxL:+maxL.toFixed(2),steps});assert.equal(q.state,'finished',id+' demo must finish');assert(maxL<7.3,id+' lane bound');assert(q.splits.length>=3,'sector timing');
- q.event='timeTrial';q.prepareRaceFeatures();assert(q.ghostNode&&q.ghostRun.points.length>10,'best ghost persists and loads');
+ results.push({track:id,state:q.state,time:+q.elapsed.toFixed(2),distance:Math.round(q.raceDistance()),maxL:+maxL.toFixed(2),steps});assert.equal(q.state,'finished',id+' demo must finish');assert.equal(q.origin,'attract-demo');assert(maxL<7.3,id+' lane bound');assert(q.splits.length>=3,'sector timing');
+ assert.equal(w.localStorage.getItem('star-rush-best-reborn-'+id),null,id+' demo must never persist best ghost');
+ assert.equal(w.localStorage.getItem('star-rush-runs-reborn'),null,id+' demo must never persist run record');
+ q.event='timeTrial';q.prepareRaceFeatures();assert.equal(q.ghostNode,null);assert.equal(q.ghostRun,null);
  const view=q.sceneFrame(0,1/60);q.renderRaceFeatures(view.origin,1/60);
 }
+// Manual player keyboard input (demo=false, runOrigin='player') persists and loads the real best ghost.
+q.choose('coast-reborn');q.event='timeTrial';q.start();q.state='running';assert.equal(q.origin,'player');
+for(let steps=0;steps<120*240&&q.state==='running';steps++){
+ const r=q.road(q.player.s),here=q.atRoad(q.player.s,q.player.l,0),look=q.atRoad(q.player.s+18,0,0),dx=look[0]-here[0],dz=look[2]-here[2];
+ const target=Math.atan2(dx*r.R[0]+dz*r.R[2],dx*r.T[0]+dz*r.T[2]),err=Math.atan2(Math.sin(target-q.player.velocityYaw),Math.cos(target-q.player.velocityYaw));
+ let curvature=0;for(let d=15;d<=75;d+=15)curvature=Math.max(curvature,Math.abs(q.road(q.player.s+d).curv));
+ const safe=Math.max(18,Math.min(44,.82/Math.max(.012,curvature)));
+ q.input.left=err<-.035;q.input.right=err>.035;q.input.brake=q.player.speed>safe+2;q.input.gas=!q.input.brake;
+ q.physics(1/120);
+}
+assert.equal(q.state,'finished','manual player timeTrial must finish');assert.equal(q.origin,'player');
+const persistedGhostRaw=w.localStorage.getItem('star-rush-best-reborn-coast-reborn');
+assert(persistedGhostRaw,'manual player ghost persists in storage');
+assert.equal(JSON.parse(w.localStorage.getItem('star-rush-runs-reborn')||'[]').length,1,'manual player run record persists');
+// A subsequent faster demo lap must leave the persisted manual player ghost byte-identical.
+q.choose('coast-reborn');q.event='timeTrial';q.state='running';q.prepareRaceFeatures();q.player.l=0;q.demo=true;
+for(let steps=0;steps<120*240&&q.state==='running';steps++){q.updateDrivingAssists(1/120);q.physics(1/120)}
+assert.equal(q.state,'finished');assert.equal(q.origin,'attract-demo');
+assert.equal(w.localStorage.getItem('star-rush-best-reborn-coast-reborn'),persistedGhostRaw,'demo finish never overwrites manual best ghost');
+assert.equal(JSON.parse(w.localStorage.getItem('star-rush-runs-reborn')||'[]').length,1,'demo finish never appends run record');
 // Replay a real completed-race recording between its 100ms samples.
 q.choose('coast-reborn');q.event='timeTrial';q.state='running';q.prepareRaceFeatures();q.demo=false;
+assert(q.ghostNode&&q.ghostRun?.points?.length>10,'persisted manual ghost loads into timeTrial');
 let interpolatedFrames=0;
 for(let i=0;i<60;i++){
  q.physics(1/120);const view=q.sceneFrame(0,1/60);q.renderRaceFeatures(view.origin,1/60);

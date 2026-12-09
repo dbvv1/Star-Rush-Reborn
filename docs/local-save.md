@@ -4,10 +4,10 @@
 
 ## 来源与接缝
 
-复用 [a1dbv 已审自包含模块](https://github.com/dbvv1/a1dbv/tree/837835fc6d4a34e1ef5c59ddff749620375a4f63/experiments/local-race-save)，MIT 许可完整保在 `local-race-save.mjs` 的打包许可注释中。模块正文保持原 SHA-256 `1d53967731cc8b7c8f6d13a22be1a683ae5ae7f87d8ae4b079820539ab4bcd41`，不是新存档系统。
+复用 [a1dbv 已审自包含模块](https://github.com/dbvv1/a1dbv/tree/837835fc6d4a34e1ef5c59ddff749620375a4f63/experiments/local-race-save)，MIT 许可完整保在 `local-race-save.mjs` 的打包许可注释中。模块正文增补 `RunOrigin` 非玩家来源写入守卫后固定 SHA-256 为 `5e7bbef61bbd2e4c503e4a19f7e9a0e9f0f94d6e736e97b8833e0d3956504de7`，不是新存档系统。
 
 - `build.mjs` 导入模块；`ranking.js` 创建唯一存储所有者，列表读取失败不再显示“还没有成绩”。
-- `race.js::finish` 保原防重复，在公路清空上传对象前捕获成绩、名字与幽灵数组副本；先保存，再完成原结算，最后显示回执。昵称保原 `star-rush-name` 读取与“本机车手”默认值，不改成车库档案名；DNF 不写两项。
+- `race.js::finish` 保原防重复，在公路清空上传对象前捕获成绩、名字与幽灵数组副本；先保存，再完成原结算，最后显示回执。昵称保原 `star-rush-name` 读取与“本机车手”默认值，不改成车库档案名；DNF 与非 `player` 来源（`attract-demo` 自动试驾含倒计时／中途接管、`replay` 回放）均不写两项。
 - `race-features.js` 通过同一所有者读取幽灵；坏数据／读取失败时本局不显示幽灵并提示，移除原来的第二处幽灵写入。
 - `ranking.js` 的重试不调用玩法 `finish()`，不重新取名字、赛道或当前采样。成功键不重写；同 ID／相同成绩去重；原最佳更快时保留原幽灵。开始／返回菜单／换赛道时丢弃旧重试快照。
 - 旧街机上传的状态只报告网络结果；本机回执只由结算说明维护，避免后续重试成功仍残留第二份旧失败文案。晚到的上传响应也不能改下一局结果。

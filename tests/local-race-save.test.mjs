@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLocalRaceSave, localRaceSaveMessage} from '../local-race-save.mjs';
+import {RUN_ORIGINS, createLocalRaceSave, localRaceSaveMessage} from '../local-race-save.mjs';
 
 const trackIds = ['coast-reborn', 'sakura-reborn', 'academy-reborn'];
 const runsKey = 'star-rush-runs-road-v2';
@@ -154,4 +154,48 @@ test('capture and reload do not expose mutable storage aliases', () => {
   assert.equal(f.save.readGhost('coast-reborn').value.points[0][1], 0);
   const runs = f.save.readRuns(); runs.value[0].timeMs = 1;
   assert.equal(f.save.readRuns().value[0].timeMs, 120000);
+});
+
+test('RunOrigin guard skips non-player writes without touching storage and resumes on player runs', () => {
+  assert.deepEqual(RUN_ORIGINS, ['player', 'attract-demo', 'replay']);
+  assert.equal(Object.isFrozen(RUN_ORIGINS), true);
+  for (const roadDriving of [true, false]) {
+    const profileRunsKey = roadDriving ? runsKey : 'star-rush-runs-reborn';
+    const profileGhostKey = roadDriving ? ghostKey : 'star-rush-best-reborn-coast-reborn';
+    const seededRuns = JSON.stringify([{...run('player-best'), timeMs: 140000, name: 'Manual Driver'}]);
+    const seededGhost = JSON.stringify(ghost(140));
+    const f = fixture([[profileRunsKey, seededRuns], [profileGhostKey, seededGhost]]);
+    const owner = f.create({roadDriving});
+
+    for (const nonPlayer of ['attract-demo', 'replay', null, '', 'auto-demo']) {
+      assert.deepEqual(owner.appendRun({...run('demo-1'), timeMs: 60000}, 'Demo', nonPlayer), {ok: true, status: 'skipped'});
+      assert.deepEqual(owner.appendRun({...run('demo-2'), timeMs: 60000}, 'Demo', {origin: nonPlayer}), {ok: true, status: 'skipped'});
+      assert.deepEqual(owner.saveBestGhost('coast-reborn', ghost(60), nonPlayer), {ok: true, status: 'skipped'});
+      assert.deepEqual(owner.saveBestGhost('coast-reborn', ghost(60), {origin: nonPlayer}), {ok: true, status: 'skipped'});
+      const receipt = owner.finish({run: {...run('demo-finish'), timeMs: 60000}, name: 'Demo', ghost: ghost(60), origin: nonPlayer});
+      assert.deepEqual(receipt, {record: {ok: true, status: 'skipped'}, ghost: {ok: true, status: 'skipped'}});
+      assert.equal(localRaceSaveMessage(receipt), '成绩本次不保存；幽灵本次不保存。');
+    }
+    assert.deepEqual(f.writes, []);
+    assert.equal(f.data.get(profileRunsKey), seededRuns);
+    assert.equal(f.data.get(profileGhostKey), seededGhost);
+
+    // Non-player runs must not touch the lazy storage getter even when storage is unavailable.
+    const denied = fixture([], {getterFails: true}).create({roadDriving});
+    assert.deepEqual(denied.appendRun(run('denied-demo'), 'Demo', 'attract-demo'), {ok: true, status: 'skipped'});
+    assert.deepEqual(denied.saveBestGhost('coast-reborn', ghost(55), 'replay'), {ok: true, status: 'skipped'});
+    assert.deepEqual(denied.finish({run: run('denied-replay'), name: 'Replay', ghost: ghost(55), origin: 'replay'}),
+      {record: {ok: true, status: 'skipped'}, ghost: {ok: true, status: 'skipped'}});
+
+    // Subsequent explicit or default player origin restores normal record and best-ghost persistence.
+    const saved = owner.finish({run: {...run('player-2'), timeMs: 110000}, name: 'Manual Driver', ghost: ghost(110), origin: 'player'});
+    assert.equal(saved.record.status, 'saved');
+    assert.equal(saved.ghost.status, 'saved');
+    assert.equal(owner.readRuns().value.length, 2);
+    assert.equal(owner.readGhost('coast-reborn').value.time, 110);
+    assert.equal(owner.appendRun({...run('player-default'), timeMs: 105000}, 'Manual Driver', {}).status, 'saved');
+    assert.equal(owner.saveBestGhost('coast-reborn', ghost(105), {}).status, 'saved');
+    assert.equal(owner.readRuns().value.length, 3);
+    assert.equal(owner.readGhost('coast-reborn').value.time, 105);
+  }
 });
