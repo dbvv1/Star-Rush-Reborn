@@ -29,14 +29,65 @@ function retryLocalSave(){
 }
 $('retryLocalSave').onclick=retryLocalSave;
 function rankRow(i,r){const tr=document.createElement('tr'),result=r.mode==='circuit'?formatTime(r.timeMs/1000):r.distance.toLocaleString()+' m';for(const text of [String(i+1).padStart(2,'0'),r.name,result,Math.round(r.score).toLocaleString()]){const td=document.createElement('td');td.textContent=text;tr.appendChild(td)}return tr}
-async function loadBoard(){if(roadDriving){boardLocal=true;boardMode='circuit';}const request=++boardRequest,rows=$('rankRows');if($('rankTrack'))$('rankTrack').hidden=boardMode!=='circuit';rows.replaceChildren();$('rankStatus').textContent=boardLocal?'本机记录':'正在获取在线成绩…';for(const [id,mode] of [['boardCircuit','circuit'],['boardEndless','endless']])$(id).classList.toggle('selected',!boardLocal&&boardMode===mode);$('boardLocal').classList.toggle('selected',boardLocal);
- try{let results;if(boardLocal){const saved=raceSave.readRuns();if(!saved.ok){$('rankStatus').textContent=saved.status==='invalid-data'?'本机记录数据异常，原记录未覆盖。':'本机记录暂时无法读取；请稍后重试。';return}results=saved.value.filter(r=>r.mode===boardMode&&(r.mode==='endless'||r.track===boardTrack)).sort((a,b)=>boardMode==='circuit'?a.timeMs-b.timeMs:b.distance-a.distance).slice(0,20)}else{const response=await fetch('/api/leaderboard?mode='+boardMode+'&track='+encodeURIComponent(boardTrack));if(!response.ok)throw new Error('榜单服务暂不可用');const data=await response.json();results=data.runs}
-  if(request!==boardRequest)return;for(let i=0;i<results.length;i++)rows.appendChild(rankRow(i,results[i]));$('rankStatus').textContent=results.length?(boardLocal?'当前设备 · ':'在线 · ')+(boardMode==='circuit'?TRACKS[boardTrack].name+' / '+TRACKS[boardTrack].laps+' 圈 / 按最快用时':'无尽模式 / 按最远里程'):'还没有成绩，来跑第一圈。';
- }catch(e){if(request!==boardRequest)return;$('rankStatus').textContent='在线榜暂时未能加载，可切换“本机记录”。'}
+const retryBoardBtn=document.createElement('button');retryBoardBtn.type='button';retryBoardBtn.id='retryBoard';retryBoardBtn.className='secondary';retryBoardBtn.hidden=true;retryBoardBtn.textContent='重试加载';
+$('rankStatus').after(retryBoardBtn);
+function syncRoadBoardNote(){if(!roadDriving)return;const note=$('rankPanel')?.querySelector('.board-note');if(note)note.textContent='当前赛道独立排名 · 仅显示本机已保存的成绩';}
+syncRoadBoardNote();
+function normalizeOnlineRuns(data,expectedMode){
+ if(!data||typeof data!=='object'||!Array.isArray(data.runs))throw new Error('榜单数据异常');
+ return data.runs.slice(0,20).map(entry=>{
+  if(!entry||typeof entry!=='object'||Array.isArray(entry))throw new Error('榜单条目格式异常');
+  const {distance,timeMs,score}=entry;
+  if(![distance,timeMs,score].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0))throw new Error('榜单数值异常');
+  const rawName=typeof entry.name==='string'?entry.name.replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,16):'';
+  return {name:rawName||'匿名车手',mode:entry.mode==='endless'?'endless':expectedMode,distance,timeMs,score};
+ });
 }
-function showBoard(){boardTrack=activeTrackId;if($('rankTrack'))$('rankTrack').value=boardTrack;boardMode=raceMode;boardLocal=false;openPanel('rankPanel');loadBoard()}
-$('rankBtn').onclick=showBoard;$('closeRank').onclick=()=>closePanel('rankPanel');
-$('boardCircuit').onclick=()=>{boardMode='circuit';boardLocal=false;loadBoard()};$('boardEndless').onclick=()=>{boardMode='endless';boardLocal=false;loadBoard()};$('boardLocal').onclick=()=>{boardLocal=true;loadBoard()};
+async function loadBoard(){
+ if(roadDriving){boardLocal=true;boardMode='circuit';syncRoadBoardNote();}
+ if(!TRACKS[boardTrack])boardTrack=TRACKS[activeTrackId]?activeTrackId:Object.keys(TRACKS)[0];
+ const request=++boardRequest,rows=$('rankRows'),modeSnap=boardMode,trackSnap=boardTrack,localSnap=boardLocal;
+ if($('rankTrack')){$('rankTrack').hidden=modeSnap!=='circuit';$('rankTrack').value=trackSnap;}
+ retryBoardBtn.hidden=true;
+ rows.replaceChildren();
+ $('rankStatus').textContent=localSnap?'本机记录':'正在获取在线成绩…';
+ for(const [id,mode] of [['boardCircuit','circuit'],['boardEndless','endless']])$(id).classList.toggle('selected',!localSnap&&modeSnap===mode);
+ $('boardLocal').classList.toggle('selected',localSnap);
+ try{
+  let results;
+  if(localSnap){
+   const saved=raceSave.readRuns();
+   if(request!==boardRequest)return;
+   if(!saved.ok){
+    retryBoardBtn.hidden=saved.status==='invalid-data';
+    $('rankStatus').textContent=saved.status==='invalid-data'?'本机记录数据异常，原记录未覆盖。':'本机记录暂时无法读取；请稍后重试。';
+    return;
+   }
+   results=saved.value.filter(r=>r.mode===modeSnap&&(r.mode==='endless'||r.track===trackSnap)).sort((a,b)=>modeSnap==='circuit'?a.timeMs-b.timeMs:b.distance-a.distance).slice(0,20);
+  }else{
+   const init=typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function'?{signal:AbortSignal.timeout(5000)}:undefined;
+   const response=await fetch('/api/leaderboard?mode='+modeSnap+'&track='+encodeURIComponent(trackSnap),init);
+   if(request!==boardRequest)return;
+   if(!response||!response.ok)throw new Error('榜单服务暂不可用');
+   const data=await response.json();
+   if(request!==boardRequest)return;
+   results=normalizeOnlineRuns(data,modeSnap);
+  }
+  if(request!==boardRequest)return;
+  for(let i=0;i<results.length;i++)rows.appendChild(rankRow(i,results[i]));
+  $('rankStatus').textContent=results.length?(localSnap?'当前设备 · ':'在线 · ')+(modeSnap==='circuit'?TRACKS[trackSnap].name+' / '+TRACKS[trackSnap].laps+' 圈 / 按最快用时':'无尽模式 / 按最远里程'):'还没有成绩，来跑第一圈。';
+ }catch(e){
+  if(request!==boardRequest)return;
+  rows.replaceChildren();
+  retryBoardBtn.hidden=false;
+  const timedOut=e?.name==='TimeoutError'||e?.name==='AbortError';
+  $('rankStatus').textContent=timedOut?'在线榜加载超时，可点击重试或切换“本机记录”。':'在线榜暂时未能加载，可点击重试或切换“本机记录”。';
+ }
+}
+retryBoardBtn.onclick=()=>loadBoard();
+function showBoard(){syncRoadBoardNote();boardTrack=activeTrackId;if($('rankTrack'))$('rankTrack').value=boardTrack;boardMode=raceMode;boardLocal=false;openPanel('rankPanel');loadBoard()}
+$('rankBtn').onclick=showBoard;$('closeRank').onclick=()=>{++boardRequest;closePanel('rankPanel')};
+$('boardCircuit').onclick=()=>{boardMode='circuit';boardLocal=false;loadBoard()};$('boardEndless').onclick=()=>{boardMode='endless';boardLocal=false;loadBoard()};$('boardLocal').onclick=()=>{boardMode=raceMode;boardLocal=true;loadBoard()};
 function chooseMode(mode){if(roadDriving&&mode!=='circuit')return;raceMode=mode;for(const [id,value] of [['circuitMode','circuit'],['endlessMode','endless']]){$(id).classList.toggle('selected',mode===value);$(id).setAttribute('aria-pressed',String(mode===value))}reset(true);$('trackPicker').hidden=mode!=='circuit';$('trackDescription').hidden=mode!=='circuit'}
 $('circuitMode').onclick=()=>chooseMode('circuit');$('endlessMode').onclick=()=>chooseMode('endless');
 try{$('racerName').value=localStorage.getItem('star-rush-name')||''}catch(e){}
