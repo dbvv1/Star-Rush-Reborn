@@ -3,13 +3,14 @@ let ghostRun=null,ghostNode=null,ghostPose=null,ghostCursor=0,ghostPoints=[],gho
 const rivalNames=['Aoi / AI','Haru / AI','Rin / AI'],rivalPaint=['#f0a7c8','#b6a7e6','#f1cd90'];
 const routeArrowMeshes=['#a5dbe6','#f0b7c3'].map(col=>{const c=new Collector();bar(c,[-.6,.03,-.38],[.1,.03,0],.055,col);bar(c,[.1,.03,0],[-.6,.03,.38],.055,col);return c.finish()});
 const routeArrows=Array.from({length:9},()=>new Node(routeArrowMeshes[0]));for(const n of routeArrows)n.shadow=false;
+const RIVAL_CANDIDATE_LANES=[-4.8,-3.6,-2.4,-1.2,0,1.2,2.4,3.6,4.8];
 function ghostKey(){return 'star-rush-best-reborn-'+(roadDriving?drivingRevision+'-':'')+activeTrackId}
 function getBestGhost(){const saved=raceSave.readGhost(activeTrackId);if(!saved.ok)announce('本机幽灵不可用',saved.status==='invalid-data'?'现有数据异常，未覆盖；本局不显示幽灵。':'暂时无法读取；本局不显示幽灵。',3);return saved.value}
 function prepareRaceFeatures(){
  if(typeof demoDriving!=='undefined'&&demoDriving)runOrigin='attract-demo';
  raceBots=[];raceDNF=false;firstFinish=null;ghostRun=getBestGhost();ghostPose=null;ghostCursor=0;ghostPoints=[];ghostClock=0;raceSplits=[];lapTimes=[];nextSector=1;nextLap=1;featureClock=0;
  $('resultGrid').replaceChildren();$('splitLabel').textContent='SECTOR 1 / 3';$('splitDelta').textContent='';$('lapTimeLabel').textContent='';$('coach').hidden=eventType!=='practice';
- if(raceMode==='circuit'&&eventType==='race'&&!net.room){player.l=-1.8;for(let i=0;i<3;i++){const model=cloneCar(i);model.root.tint=rivalPaint[i];raceBots.push({s:-3.8*Math.floor((i+1)/2),l:(i%2?1:-1)*1.9,speed:0,vS:0,vL:0,spin:0,roadSteer:0,yaw:0,color:rivalPaint[i],name:rivalNames[i],node:model.root,finishAt:null,index:i})}}
+ if(raceMode==='circuit'&&eventType==='race'&&!net.room){player.l=-1.8;for(let i=0;i<3;i++){const model=cloneCar(i),startLane=(i%2?-1:1)*1.9;model.root.tint=rivalPaint[i];raceBots.push({s:-3.8*Math.floor((i+1)/2),l:startLane,startLane,targetLane:startLane,speed:0,vS:0,vL:0,spin:0,turnRate:0,roadSteer:0,yaw:0,velocityYaw:0,lateralSpeed:0,contactSound:0,wallStuck:0,color:rivalPaint[i],name:rivalNames[i],node:model.root,finishAt:null,index:i})}}
  if(ghostRun&&settings.ghost&&raceMode==='circuit'&&eventType==='timeTrial'&&!net.room){ghostNode=cloneCar(3).root;ghostNode.tint='#b8e9e6';ghostNode.opacity=.27}else ghostNode=null;
  // Countdown renders before periodic running updates: initialize the new race HUD now.
  updateLocalPosition();if(eventType==='practice'&&!net.room)updateCoach();
@@ -22,24 +23,273 @@ function roadDriverControls(p,lane=0,pace=1){
  const wheel=Math.atan2(2*(RoadVehicleModel.config.frontAxle+RoadVehicleModel.config.rearAxle)*Math.sin(angle),lookAhead);
  return {steer:clamp(wheel/RoadVehicleModel.steeringLimit(p.speed),-1,1),brake:p.speed>safe+.5,gas:p.speed<=safe+.5};
 }
-function stepRoadRival(bot,dt){
- let lane=bot.index%2?1.6:-1.6;
- for(const ch of chunks.values())for(const e of ch.entities){if(e.kind!=='barrier'&&e.kind!=='cone')continue;const s=e.s+(e.ds||0),l=e.l+(e.dl||0),ahead=courseDelta(s,bot.s);if(ahead>0&&ahead<32&&Math.abs(lane-l)<2.1)lane=l>0?-2.8:2.8;}
- RoadVehicleModel.step(bot,roadDriverControls(bot,lane,1-bot.index*.025),dt,{powerTires:powerTiresCandidate});
- advanceRoadPose(bot,dt);
- // Rivals remain non-contact opponents as in the legacy game; this bounds the
- // rendered route at the rail, not a claim of full rival collision simulation.
- const limit=RAIL_INNER-(Math.abs(Math.sin(bot.yaw))*CAR_HALF_S+Math.abs(Math.cos(bot.yaw))*CAR_HALF_L);
- if(Math.abs(bot.l)>limit){const side=Math.sign(bot.l);bot.l=side*limit;if(bot.vL*side>0)bot.vL=0;}
+function carLateralExtent(yaw){return Math.abs(Math.sin(yaw))*CAR_HALF_S+Math.abs(Math.cos(yaw))*CAR_HALF_L}
+function scanRivalTraffic(bot){
+ const vehicles=[],obstacles=[];
+ if(state==='running'&&(player.jump||0)<=.85){
+  const ds=courseDelta(player.s,bot.s);
+  if(ds>=-6.5&&ds<=46)vehicles.push({car:player,ds,l:player.l,vS:Number.isFinite(player.vS)?player.vS:player.speed||0,vL:Number.isFinite(player.vL)?player.vL:0,order:-1});
+ }
+ for(const other of raceBots){
+  if(other===bot||other.finishAt!==null)continue;
+  const ds=courseDelta(other.s,bot.s);
+  if(ds>=-6.5&&ds<=46)vehicles.push({car:other,ds,l:other.l,vS:Number.isFinite(other.vS)?other.vS:other.speed||0,vL:Number.isFinite(other.vL)?other.vL:0,order:other.index});
+ }
+ for(const ch of chunks.values())for(const e of ch.entities){
+  if(e.kind!=='barrier'&&e.kind!=='cone')continue;
+  const es=e.s+(e.ds||0),el=e.l+(e.dl||0),ds=courseDelta(es,bot.s);
+  if(ds>=-2.5&&ds<=42)obstacles.push({kind:e.kind,ds,l:el,vS:e.vS||0,vL:e.vL||0,halfL:e.kind==='barrier'?1.15:.45});
+ }
+ return {vehicles,obstacles};
+}
+function planRivalTraffic(bot,dt){
+ const {vehicles,obstacles}=scanRivalTraffic(bot),botVS=Math.max(0,Number.isFinite(bot.vS)?bot.vS:bot.speed||0);
+ const curvNear=road(bot.s+14).curv,curvMid=road(bot.s+32).curv,curvBlend=curvNear*.55+curvMid*.45;
+ const stagger=(bot.index-1)*.65;
+ const baseLane=roadDriving?clamp(curvBlend*85+stagger*clamp(1-Math.abs(curvBlend)*45,.25,1),-3.2,3.2):clamp(Math.sign(road(bot.s+20).curv)*1.6+Math.sin(bot.s*.012+bot.index)*.45,-3.2,3.2);
+ const gridBlend=clamp((20-Math.max(0,bot.s))/20,0,1);
+ const preferredLane=mix(baseLane,bot.startLane??bot.l,gridBlend);
+ let minL=-5.2,maxL=5.2,pinchCap=Infinity;
+ const alongside=vehicles.filter(v=>v.ds>=-3.1&&v.ds<=3.3).sort((a,b)=>Math.abs(a.l-bot.l)-Math.abs(b.l-bot.l));
+ for(const v of alongside){
+  const rightOfBot=Math.abs(v.l-bot.l)<.08?bot.index<v.order:v.l>bot.l;
+  if(v.ds>1.3&&((!rightOfBot&&v.l>3.0)||(rightOfBot&&v.l<-3.0))){
+   pinchCap=Math.min(pinchCap,Math.max(4,v.vS-1.2));
+   continue;
+  }
+  if(rightOfBot)maxL=Math.min(maxL,v.l-2.34);else minL=Math.max(minL,v.l+2.34);
+ }
+ if(minL>maxL){const mid=clamp((minL+maxL)*.5,-5.1,5.1);minL=mid-.08;maxL=mid+.08}
+ else{minL=clamp(minL,-5.3,5.0);maxL=clamp(maxL,-5.0,5.3)}
+ const currentTarget=bot.targetLane??bot.l;
+ const candidates=[...RIVAL_CANDIDATE_LANES,clamp(preferredLane,minL,maxL),clamp(currentTarget,minL,maxL)];
+ let bestLane=clamp(preferredLane,minL,maxL),bestCost=Infinity;
+ for(const raw of candidates){
+  const cand=clamp(raw,-5.2,5.2);
+  let cost=Math.abs(cand-preferredLane)*1.35+Math.abs(cand-currentTarget)*1.05+Math.abs(cand-bot.l)*.35;
+  if(cand<minL)cost+=160+(minL-cand)*140;
+  if(cand>maxL)cost+=160+(cand-maxL)*140;
+  if(Math.abs(cand)>4.0){const outer=curvBlend*cand<0?2.1:1;cost+=(Math.abs(cand)-4.0)**2*4.5*outer}
+  for(const obs of obstacles){
+   if(obs.ds<-1.8||obs.ds>38)continue;
+   const tH=clamp(obs.ds/Math.max(10,botVS),0,.7),obsL=clamp(obs.l+obs.vL*tH,-7.2,7.2);
+   const req=CAR_HALF_L+obs.halfL+1.08,gapL=Math.abs(cand-obsL);
+   if(gapL<req)cost+=(req-gapL)*195*clamp((40-obs.ds)/34,.25,1.45);
+   if(obs.ds>0&&obs.ds<16&&(cand-obsL)*(bot.l-obsL)<0&&Math.abs(bot.l-obsL)>.35)cost+=55*(16-obs.ds)/16;
+  }
+  for(const v of vehicles){
+   if(v.ds<=2.6||v.ds>40)continue;
+   const closing=botVS-v.vS;
+   if(v.ds>=14&&(closing<=-1.5||v.ds>=12+Math.max(0,closing)*3.4))continue;
+   const tH=clamp(v.ds/Math.max(8,botVS),0,.75),vLpred=clamp(v.l+v.vL*tH,-5.8,5.8);
+   const passClear=2*CAR_HALF_L+.74,latDist=Math.abs(cand-vLpred);
+   if(latDist<passClear){
+    const prox=clamp((40-v.ds)/34,.2,1.35),closeBoost=1+clamp(closing*.15,0,1.65);
+    cost+=(passClear-latDist)*64*prox*closeBoost;
+   }
+   if(v.ds<9.5&&(cand-vLpred)*(bot.l-vLpred)<0&&Math.abs(bot.l-vLpred)>.45)cost+=28*(9.5-v.ds)/9.5;
+  }
+  if(cost<bestCost){bestCost=cost;bestLane=cand}
+ }
+ const urgent=Math.abs(bestLane-currentTarget)>1.05||currentTarget<minL-.05||currentTarget>maxL+.05;
+ bot.targetLane=mix(currentTarget,bestLane,1-Math.exp(-dt*(urgent?6.8:3.5)));
+ let speedCap=pinchCap;
+ const decel=roadDriving?(powerTiresCandidate?5.1:5.8):14;
+ for(const v of vehicles){
+  if(v.ds<=0||v.ds>36)continue;
+  const latNow=Math.abs(v.l-bot.l),latPlan=Math.abs(v.l-bot.targetLane);
+  const gap=Math.max(0,v.ds-4.15),closing=botVS-v.vS,leadVS=Math.max(0,v.vS);
+  if(latPlan<2.08){
+   const vFollow=Math.sqrt(leadVS*leadVS+2*decel*gap)-(gap<1.6?(1.6-gap)*1.2:0);
+   speedCap=Math.min(speedCap,Math.max(2.2,vFollow));
+  }else if(latNow<2.04){
+   const tClear=(2.08-latNow)/Math.max(2.3,Math.abs(bot.vL||0)+2.2);
+   const tHit=closing>.2?gap/closing:Infinity;
+   if(tClear>tHit*.8||gap<1.6){
+    const vFollow=Math.sqrt(leadVS*leadVS+2*decel*Math.max(0,gap-.45));
+    speedCap=Math.min(speedCap,Math.max(2.2,vFollow));
+   }
+  }
+ }
+ for(const obs of obstacles){
+  if(obs.ds<=0||obs.ds>24)continue;
+  const req=CAR_HALF_L+obs.halfL+.75;
+  if(Math.abs(obs.l-bot.l)<req&&Math.abs(obs.l-bot.targetLane)<req){
+   const gap=Math.max(0,obs.ds-3.4);
+   speedCap=Math.min(speedCap,Math.max(4,Math.sqrt(2*decel*gap)));
+  }
+ }
+ return {lane:bot.targetLane,speedCap};
+}
+function rivalRoadControls(bot,lane,pace,speedCap){
+ const gripFactor=powerTiresCandidate?.45:.67,brakeDecel=powerTiresCandidate?3.5:4.2;
+ const cruiseBase=powerTiresCandidate?28.2:27.3;
+ let safe=cruiseBase*pace;
+ for(let d=0;d<=90;d+=6){
+  const k=road(bot.s+d).curv,effLane=d<24?mix(bot.l,lane,d/24):lane;
+  const kEff=Math.abs(k/clamp(1-k*effLane,.5,1.5));
+  const vApex=Math.sqrt(RoadVehicleModel.config.gripAcceleration*gripFactor/Math.max(.0035,kEff))*pace;
+  const vAllow=d<=34?vApex:Math.sqrt(vApex*vApex+2*brakeDecel*(d-34));
+  safe=Math.min(safe,vAllow);
+ }
+ safe=Math.min(safe,speedCap);
+ const wallPin=Math.abs(bot.l)>5.2&&bot.yaw*Math.sign(bot.l)>.26;
+ const aimLane=wallPin?-Math.sign(bot.l)*1.2:lane;
+ const r=road(bot.s),lookAhead=Math.abs(bot.yaw)>1.0?9:clamp(bot.speed*.62,8,20);
+ const delta=sub(atRoad(bot.s+lookAhead,aimLane,0),atRoad(bot.s,bot.l,0));
+ const angle=wrapAngle(Math.atan2(dot(delta,r.R),dot(delta,r.T))-bot.yaw);
+ const effAngle=clamp(angle,-1.35,1.35);
+ const L=RoadVehicleModel.config.frontAxle+RoadVehicleModel.config.rearAxle;
+ const kNow=road(bot.s+6).curv,ffCurv=wallPin?0:kNow/clamp(1-kNow*bot.l,.5,1.5);
+ const wheel=Math.atan2(2*L*Math.sin(effAngle),Math.max(7,lookAhead))+Math.atan(L*ffCurv)*.55;
+ const velYaw=bot.speed>.4?Math.atan2(bot.vL,bot.vS):bot.yaw,slip=wrapAngle(bot.yaw-velYaw);
+ const slideDamp=powerTiresCandidate&&bot.speed>6&&Math.abs(slip)>.09?slip*.55:0;
+ let steer=clamp(wheel/RoadVehicleModel.steeringLimit(Math.max(0,bot.speed))+slideDamp,-1,1);
+ if(Math.cos(bot.yaw)<.15&&Math.abs(bot.l)>5.0&&bot.yaw*Math.sign(bot.l)>0){
+  steer=-Math.sign(bot.l);
+  return {steer,brake:bot.vS<-.4,gas:bot.vS>=-.4};
+ }
+ const heavySlide=powerTiresCandidate&&Math.abs(slip)>.22&&bot.speed>10;
+ const brake=bot.speed>safe+.55;
+ return {steer,brake,gas:!brake&&!heavySlide&&bot.speed<=safe+.35};
+}
+function resolveRivalRail(bot,dt){
+ const limit=RAIL_INNER-carLateralExtent(bot.yaw),nearWall=Math.abs(bot.l)>=limit-.08;
+ if(Math.abs(bot.l)>limit){
+  const side=Math.sign(bot.l)||1;
+  bot.l=side*Math.max(0,limit-.012);
+  const vn=bot.vL*side;
+  if(vn>0){bot.vL=-side*Math.min(1.2,vn*.06);bot.vS*=clamp(1-vn*.012,.86,1)}
+  if(bot.spin*side>0)bot.spin*=.15;
+  const into=bot.yaw*side;
+  if(into>-.05){
+   const alignRate=clamp(.9+Math.max(0,into)*2.6,.9,4.2);
+   bot.spin=clamp(bot.spin-side*Math.min(1.9,Math.max(.35,into*1.8)),-2.1,2.1);
+   bot.yaw=wrapAngle(bot.yaw-side*Math.min(Math.max(.04,into+.05),alignRate*dt));
+  }
+  if(roadDriving)bot.turnRate=bot.spin;
+  const reLimit=RAIL_INNER-carLateralExtent(bot.yaw);
+  if(Math.abs(bot.l)>reLimit)bot.l=side*Math.max(0,reLimit-.008);
+ }
+ if((nearWall||Math.abs(bot.l)>5.4)&&(bot.vS<2.4||Math.abs(bot.yaw)>.85)){
+  bot.wallStuck=(bot.wallStuck||0)+dt;
+  const side=Math.sign(bot.l)||(Math.sign(bot.yaw)||1);
+  if(bot.wallStuck>.26){
+   const pull=clamp((bot.wallStuck-.26)*2.6,.25,1);
+   bot.yaw=wrapAngle(bot.yaw-wrapAngle(bot.yaw)*Math.min(1,dt*4.4*pull));
+   bot.spin=clamp(-wrapAngle(bot.yaw)*1.6,-1.8,1.8);
+   if(roadDriving)bot.turnRate=bot.spin;
+   bot.vL=mix(bot.vL,-side*2.1*pull,1-Math.exp(-dt*7));
+   if(Math.abs(bot.yaw)<.75)bot.vS=Math.max(bot.vS,4.0*pull);
+   const safeLimit=RAIL_INNER-carLateralExtent(bot.yaw);
+   if(Math.abs(bot.l)>safeLimit)bot.l=Math.sign(bot.l)*Math.max(0,safeLimit-.01);
+  }
+ }else bot.wallStuck=Math.max(0,(bot.wallStuck||0)-dt*2.5);
  bot.speed=Math.hypot(bot.vS,bot.vL);
+ bot.velocityYaw=bot.speed>.01?Math.atan2(bot.vL,bot.vS):bot.yaw;
+ bot.lateralSpeed=bot.vL;
+}
+function stepRoadRival(bot,dt){
+ const plan=planRivalTraffic(bot,dt),pace=1-bot.index*.036;
+ RoadVehicleModel.step(bot,rivalRoadControls(bot,plan.lane,pace,plan.speedCap),dt,{powerTires:powerTiresCandidate});
+ advanceRoadPose(bot,dt);
+ resolveRivalRail(bot,dt);
  if(bot.s>=raceDistance()){bot.s=raceDistance();bot.finishAt=elapsed;firstFinish??=elapsed}
+}
+function stepLegacyRival(bot,dt){
+ const plan=planRivalTraffic(bot,dt);
+ let curve=0;for(let d=12;d<=65;d+=10)curve=Math.max(curve,Math.abs(road(bot.s+d).curv));
+ const targetVS=Math.min(plan.speedCap,clamp(Math.sqrt(24/Math.max(.004,curve)),24,53)*(1-bot.index*.034));
+ const curVS=Number.isFinite(bot.vS)?bot.vS:bot.speed;
+ bot.vS=mix(curVS,targetVS,1-Math.exp(-dt*(curVS>targetVS?4.2:1.35)));
+ const desiredVL=clamp((plan.lane-bot.l)*3.2,-9.5,9.5);
+ bot.vL=mix(bot.vL||0,desiredVL,1-Math.exp(-dt*7.5));
+ bot.l+=bot.vL*dt;bot.s+=Math.max(0,bot.vS)*dt;
+ bot.spin=(bot.spin||0)*Math.exp(-dt*6);
+ const curv=road(bot.s+20).curv,targetYaw=Math.atan2(bot.vL,Math.max(5,bot.vS))+clamp(curv*12,-.4,.4);
+ bot.yaw=wrapAngle(bot.yaw+wrapAngle(targetYaw-bot.yaw)*(1-Math.exp(-dt*9))+bot.spin*dt);
+ resolveRivalRail(bot,dt);
+ if(bot.s>=raceDistance()){bot.s=raceDistance();bot.finishAt=elapsed;firstFinish??=elapsed}
+}
+function vehicleContactOBB(a,b){
+ const ds=courseDelta(a.s,b.s),dl=a.l-b.l;
+ if(Math.abs(ds)>3.7||Math.abs(dl)>3.7)return null;
+ const axA=[[Math.cos(a.yaw),Math.sin(a.yaw)],[-Math.sin(a.yaw),Math.cos(a.yaw)]];
+ const axB=[[Math.cos(b.yaw),Math.sin(b.yaw)],[-Math.sin(b.yaw),Math.cos(b.yaw)]];
+ let pen=Infinity,normal=null;
+ for(const n of [axA[0],axA[1],axB[0],axB[1]]){
+  const ar=Math.abs(d2(axA[0],n))*CAR_HALF_S+Math.abs(d2(axA[1],n))*CAR_HALF_L;
+  const br=Math.abs(d2(axB[0],n))*CAR_HALF_S+Math.abs(d2(axB[1],n))*CAR_HALF_L;
+  const proj=d2([ds,dl],n),depth=ar+br-Math.abs(proj);
+  if(depth<=0)return null;
+  if(depth<pen){pen=depth;const sign=Math.abs(proj)>1e-6?(proj>0?1:-1):(a.l>=b.l?1:-1);normal=[n[0]*sign,n[1]*sign]}
+ }
+ return {normal,pen,ds,dl,axA,axB};
+}
+function resolveVehicleContacts(dt){
+ if(raceMode!=='circuit'||net.room||!raceBots.length)return;
+ for(const bot of raceBots)bot.contactSound=Math.max(0,(bot.contactSound||0)-dt);
+ const cars=[];
+ if(state==='running'&&(player.jump||0)<=.85)cars.push(player);
+ for(const bot of raceBots)if(bot.finishAt===null)cars.push(bot);
+ if(cars.length<2)return;
+ const invM=1/CAR_MASS,invI=1/CAR_INERTIA;
+ for(let iter=0;iter<3;iter++){
+  for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++){
+   const a=cars[i],b=cars[j],c=vehicleContactOBB(a,b);
+   if(!c)continue;
+   const sep=Math.min(c.pen+.004,.45),pushS=c.normal[0]*sep*.5,pushL=c.normal[1]*sep*.5;
+   a.s=Math.max(-8,a.s+pushS);b.s=Math.max(-8,b.s-pushS);
+   a.l+=pushL;b.l-=pushL;
+   const limA=Math.max(0,RAIL_INNER-carLateralExtent(a.yaw)-.008),limB=Math.max(0,RAIL_INNER-carLateralExtent(b.yaw)-.008);
+   if(Math.abs(a.l)>limA){const over=a.l-Math.sign(a.l)*limA;a.l-=over;b.l=clamp(b.l-over,-limB,limB)}
+   if(Math.abs(b.l)>limB){const over=b.l-Math.sign(b.l)*limB;b.l-=over;a.l=clamp(a.l-over,-limA,limA)}
+   const toB=[-c.ds,-c.dl],toA=[c.ds,c.dl];
+   const uA=clamp(d2(toB,c.axA[0]),-CAR_HALF_S,CAR_HALF_S)*.55,vA=clamp(d2(toB,c.axA[1]),-CAR_HALF_L,CAR_HALF_L)*.55;
+   const uB=clamp(d2(toA,c.axB[0]),-CAR_HALF_S,CAR_HALF_S)*.55,vB=clamp(d2(toA,c.axB[1]),-CAR_HALF_L,CAR_HALF_L)*.55;
+   const rA=[c.axA[0][0]*uA+c.axA[1][0]*vA,c.axA[0][1]*uA+c.axA[1][1]*vA];
+   const rB=[c.axB[0][0]*uB+c.axB[1][0]*vB,c.axB[0][1]*uB+c.axB[1][1]*vB];
+   const velA=[(a.vS||0)-(a.spin||0)*rA[1],(a.vL||0)+(a.spin||0)*rA[0]];
+   const velB=[(b.vS||0)-(b.spin||0)*rB[1],(b.vL||0)+(b.spin||0)*rB[0]];
+   const rel=[velA[0]-velB[0],velA[1]-velB[1]],vn=d2(rel,c.normal);
+   if(vn>=0)continue;
+   const rnA=cross2(rA,c.normal),rnB=cross2(rB,c.normal);
+   const jn=clamp(-(1+.12)*vn/(2*invM+(rnA*rnA+rnB*rnB)*invI),0,CAR_MASS*8.5);
+   const tangent=[-c.normal[1],c.normal[0]],rtA=cross2(rA,tangent),rtB=cross2(rB,tangent),vt=d2(rel,tangent);
+   const jt=clamp(-vt/(2*invM+(rtA*rtA+rtB*rtB)*invI),-.14*jn,.14*jn);
+   const ix=c.normal[0]*jn+tangent[0]*jt,iy=c.normal[1]*jn+tangent[1]*jt;
+   a.vS=(a.vS||0)+ix*invM;a.vL=(a.vL||0)+iy*invM;
+   b.vS=(b.vS||0)-ix*invM;b.vL=(b.vL||0)-iy*invM;
+   a.spin=clamp((a.spin||0)+clamp((rnA*jn+rtA*jt)*invI,-.85,.85),-1.85,1.85);
+   b.spin=clamp((b.spin||0)+clamp(-(rnB*jn+rtB*jt)*invI,-.85,.85),-1.85,1.85);
+   if(roadDriving){a.turnRate=a.spin;b.turnRate=b.spin}
+   const impact=Math.abs(vn);
+   if(a===player||b===player){
+    collisionFeedback(impact,'car');
+    if(!roadDriving&&impact>4.5){endDrift(false);player.turnRate*=.5;wasDrift=false}
+   }else if(impact>=1.2&&(a.contactSound||0)<=0&&(b.contactSound||0)<=0&&Math.abs(courseDelta(a.s,player.s))<28){
+    a.contactSound=b.contactSound=.22;
+    emit(atRoad(a.s,(a.l+b.l)*.5,.45),Math.min(8,Math.ceil(impact*.6)),[0,1,0]);
+    impactSound('car',impact*.5);
+   }
+  }
+ }
+ for(const car of cars){
+  const lim=Math.max(0,RAIL_INNER-carLateralExtent(car.yaw));
+  if(Math.abs(car.l)>lim){const sgn=Math.sign(car.l)||1;car.l=sgn*Math.max(0,lim-.005);if(car.vL*sgn>0)car.vL=0}
+  car.speed=Math.hypot(car.vS||0,car.vL||0);
+  car.velocityYaw=car.speed>.01?Math.atan2(car.vL,car.vS):car.yaw;
+  car.lateralSpeed=car.vL||0;
+  if(car!==player&&car.s>=raceDistance()){car.s=raceDistance();car.finishAt=elapsed;firstFinish??=elapsed}
+ }
 }
 function updateRaceFeatures(dt){
  if(demoDriving)runOrigin='attract-demo';if(runOrigin!=='player'&&ghostPoints.length)ghostPoints=[];
- for(const bot of raceBots){if(bot.finishAt!==null)continue;if(roadDriving){stepRoadRival(bot,dt);continue;}let curve=0;for(let d=15;d<=65;d+=10)curve=Math.max(curve,Math.abs(road(bot.s+d).curv));const target=clamp(Math.sqrt(24/Math.max(.004,curve)),24,53)*(1-bot.index*.028);bot.speed=mix(bot.speed,target,1-Math.exp(-dt*(bot.speed>target?3:1.2)));const curv=road(bot.s+20).curv;let lane=Math.sign(curv)*1.6+Math.sin(bot.s*.012+bot.index)*.45;
-  for(const ch of chunks.values())for(const e of ch.entities){if(e.kind!=='barrier'&&e.kind!=='cone')continue;const s=e.s+(e.ds||0),l=e.l+(e.dl||0),ahead=courseDelta(s,bot.s);if(ahead>0&&ahead<28&&Math.abs(lane-l)<2.1)lane=l>0?-2.8:2.8;}
-  const old=bot.l;bot.l=mix(bot.l,lane,1-Math.exp(-dt*2.3));bot.yaw=Math.atan2((bot.l-old)/dt,Math.max(5,bot.speed))+clamp(curv*12,-.4,.4);bot.s+=bot.speed*dt;if(bot.s>=raceDistance()){bot.s=raceDistance();bot.finishAt=elapsed;firstFinish??=elapsed}
+ for(const bot of raceBots){
+  if(bot.finishAt!==null)continue;
+  if(roadDriving)stepRoadRival(bot,dt);else stepLegacyRival(bot,dt);
  }
+ resolveVehicleContacts(dt);
  if(runOrigin==='player'&&raceMode==='circuit'&&!net.room){ghostClock+=dt;if(ghostClock>=.1){ghostClock=0;ghostPoints.push([Number(raceClock().toFixed(3)),Number(player.s.toFixed(3)),Number(player.l.toFixed(3)),Number(player.yaw.toFixed(4)),Number(player.jump.toFixed(3))])}}
  if(raceMode==='circuit'){
   while(player.s>=nextSector*CIRCUIT_LENGTH/3&&nextSector<=trackInfo().laps*3){raceSplits.push(raceClock());const best=ghostRun?.splits?.[nextSector-1];$('splitLabel').textContent='SECTOR '+((nextSector-1)%3+1)+' / 3';if(best){const delta=raceClock()-best;$('splitDelta').textContent=(delta>0?'+':'−')+Math.abs(delta).toFixed(2)+' s';$('splitDelta').style.color=delta>0?'#f1b8c6':'#b9edcf'}else $('splitDelta').textContent='分段 '+formatTime(raceClock()-(raceSplits[nextSector-2]||0));nextSector++}
