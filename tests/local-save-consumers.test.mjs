@@ -12,14 +12,15 @@ const run={id:'old',mode:'circuit',track,seed:73121,distance:4800,timeMs:140000,
 const ghost={time:140,points:[[0,0,0,0,0],[130,4800,0,0,0]],splits:[40,80,140],laps:[140],date:1};
 const hooks=`window.saveQA={start,finish,goHome,reset,loadBoard,getBestGhost,frame,physics,updateRaceFeatures,updateDrivingAssists,
  get profileName(){return profile.name},get attempt(){return localSaveAttempt},get state(){return state},get pending(){return pendingRun},get ghost(){return ghostRun},get origin(){return runOrigin},set origin(v){runOrigin=v},get demo(){return demoDriving},set demo(v){demoDriving=v},get ghostCount(){return ghostPoints.length},get bests(){return {highScore,bestScore}},
- complete(dnf=false){start();state='running';elapsed=120;player.s=raceDistance();player.timePenalty=0;raceDNF=dnf;
+ get race(){return {dnf:raceDNF,dnfReason:raceDNFReason,elapsed,firstFinish,seed:routeSeed,playerS:player.s,distance:raceDistance(),botFinishes:raceBots.map(b=>b.finishAt)}},
+ complete(dnf=false,reason=''){start();state='running';elapsed=120;player.s=raceDistance();player.timePenalty=0;raceDNF=dnf;raceDNFReason=reason;
   ghostPoints=Array.from({length:12},(_,i)=>[i*10,i*400,0,0,0]);raceSplits=[40,80,120];lapTimes=[120];finish()},
  finishCurrent({time=80,score=9500,dnf=false}={}){state='running';elapsed=time;player.s=dnf?120:raceDistance();player.score=score;player.timePenalty=0;raceDNF=dnf;raceSplits=[time/3,time*2/3,time];lapTimes=[time];finish()},
  mutateAfterFinish(){ghostPoints[0][1]=999999;raceSplits[0]=999999;profile.name='Changed after finish';try{localStorage.setItem('star-rush-name','Changed stored name after finish')}catch(e){}},localBoard(){boardLocal=true;return loadBoard()}};`;
 const compiled=new Map();
-async function environment(model){
+async function environment(model,{data=new Map(),failRead=new Set()}={}){
  if(!compiled.has(model))compiled.set(model,(await build({stdin:{contents:clientSource(hooks,model),resolveDir:process.cwd()},bundle:true,write:false,format:'iife',target:'es2022',logLevel:'silent'})).outputFiles[0].text);
- const w=new Window({url:'https://save.test/'+(model==='road'?'':'legacy'),settings:{disableIframePageLoading:true,handleDisabledFileLoadingAsSuccess:true}}),errors=[],data=new Map(),writes=[],failRead=new Set(),failWrite=new Set();
+ const w=new Window({url:'https://save.test/'+(model==='road'?'':'legacy'),settings:{disableIframePageLoading:true,handleDisabledFileLoadingAsSuccess:true}}),errors=[],writes=[],failWrite=new Set();
  let getterFails=false;
  const storage={getItem:k=>{if(failRead.has(k))throw Error('unavailable read');return data.get(k)??null},setItem(k,v){if(failWrite.has(k))throw Error('quota');data.set(k,String(v));writes.push(k)}};
  Object.defineProperty(w,'localStorage',{configurable:true,get(){if(getterFails)throw Error('storage unavailable');return storage}});
@@ -35,10 +36,179 @@ async function environment(model){
  return {w,q,$,data,writes,failRead,failWrite,runsKey,ghostKey,seed,errors,setGetterFail:v=>{getterFails=v}};
 }
 
+for(const model of ['road','legacy'])test(model+' garage reports persistence failures without discarding the current profile',async t=>{
+ const e=await environment(model),{w,$,q,data,failWrite}=e;
+ t.after(()=>w.happyDOM.close());
+ const name='star-rush-name',profile='star-rush-profile';
+ const save=value=>{$('profileName').value=value;$('saveProfile').onclick()};
+ const saved=()=>$('profileStatus').textContent;
+ save('Old driver');assert.equal(saved(),'已保存 · Old driver');
+ failWrite.add(profile);
+ save('Unstored driver');
+ assert.equal(saved(),'本次已应用 · 未完整保存，请重试');
+ assert.equal(q.profileName,'Unstored driver');assert.equal($('roomName').value,'Unstored driver');
+ assert.equal(data.get(name),'Old driver');assert.equal(JSON.parse(data.get(profile)).name,'Old driver');
+ failWrite.clear();failWrite.add(name);
+ $('garageGrid').children[1].onclick();
+ assert.equal($('carName').textContent,'Sakura Bloom');
+ assert.equal(saved(),'本次已应用 · 未完整保存，请重试');
+ assert.equal(q.profileName,'Unstored driver');assert.equal($('racerName').value,'Unstored driver');
+ assert.equal(data.get(name),'Old driver');assert.equal(JSON.parse(data.get(profile)).car,'Sakura Bloom');
+ failWrite.clear();save('Unstored driver');
+ assert.equal(saved(),'已保存 · Unstored driver');
+ assert.equal(data.get(name),'Unstored driver');assert.equal(JSON.parse(data.get(profile)).name,'Unstored driver');
+ assert.deepEqual(e.errors,[]);
+});
+
+for(const model of ['road','legacy'])test(model+' garage preserves both nickname keys through a partial save and fresh startup',async t=>{
+ const name='star-rush-name',profile='star-rush-profile';
+ const data=new Map([[name,'Old driver'],[profile,JSON.stringify({name:'Old driver',car:'Mint Comet',paint:'#83cde4'})]]);
+ const open=async()=>{const e=await environment(model,{data});t.after(()=>e.w.happyDOM.close());return e;};
+ const first=await open();
+ first.failWrite.add(name);first.$('profileName').value='New driver';first.$('garageGrid').children[1].onclick();
+ assert.equal(data.get(name),'Old driver');assert.equal(JSON.parse(data.get(profile)).name,'New driver');
+ assert.equal(JSON.parse(data.get(profile)).car,'Sakura Bloom');
+ const partial=new Map(data);
+ const next=await open();
+ assert.equal(next.q.profileName,'Old driver','standalone nickname remains effective for record and room consumers');
+ assert.equal(next.$('roomName').value,'Old driver');assert.equal(next.$('carName').textContent,'Sakura Bloom');
+ assert.deepEqual(data,partial,'boot must not rewrite either nickname key');
+ assert.match(next.$('profileStatus').textContent,/请确认昵称/);
+ assert.doesNotMatch(next.$('profileStatus').textContent,/保存失败|已保存/);
+ const restore=next.$('useGarageNickname'),keep=next.$('useCurrentNickname');
+ assert.ok(restore,'offer the distinct stored garage nickname');assert.ok(keep,'keep the active nickname recoverable');
+ assert.equal(keep.hidden,false);assert.match(keep.textContent,/Old driver/);
+ assert.equal(restore.hidden,false);assert.match(restore.textContent,/New driver/);
+ restore.onclick();
+ assert.equal(next.$('profileName').value,'New driver');assert.equal(next.q.profileName,'Old driver');
+ assert.equal(next.$('roomName').value,'Old driver');assert.deepEqual(data,partial);
+ assert.match(next.$('profileStatus').textContent,/点击保存确认/);
+ next.$('closeGarage').onclick();next.$('garageBtn').onclick();assert.deepEqual(data,partial);
+ assert.match(keep.textContent,/Old driver/);assert.match(restore.textContent,/New driver/);
+ keep.onclick();assert.equal(next.$('profileName').value,'Old driver');assert.deepEqual(data,partial);
+ restore.onclick();assert.equal(next.$('profileName').value,'New driver');assert.deepEqual(data,partial);
+
+ next.$('profileName').value='New driver';next.$('garageGrid').children[2].onclick();
+ assert.equal(next.$('profileName').value,'New driver','paint preview must not reset the unconfirmed edit');
+ assert.equal(next.$('carName').textContent,'Violet Hour');
+ assert.match(next.$('profileStatus').textContent,/仅在本次生效/);
+ assert.match(keep.textContent,/Old driver/);assert.match(restore.textContent,/New driver/);
+ assert.deepEqual(data,partial,'a paint click must not implicitly resolve competing names');
+ next.failWrite.add(name);next.$('saveProfile').onclick();
+ assert.equal(next.$('profileName').value,'New driver');assert.match(next.$('profileStatus').textContent,/未完整保存/);
+ assert.equal(restore.hidden,true);assert.doesNotMatch(restore.textContent,/New driver/);
+ assert.equal(keep.hidden,true);assert.equal(keep.textContent,'');
+
+ next.failWrite.clear();next.$('saveProfile').onclick();
+ assert.equal(data.get(name),'New driver');assert.equal(JSON.parse(data.get(profile)).name,'New driver');
+ assert.equal(JSON.parse(data.get(profile)).car,'Violet Hour');assert.match(next.$('profileStatus').textContent,/已保存/);
+ next.q.complete();assert.equal(next.q.attempt.input.name,'New driver');
+});
+
+for(const model of ['road','legacy'])test(model+' garage boot retains first-run, corrupted storage and honest settings failure behavior',async t=>{
+ const name='star-rush-name',profile='star-rush-profile',settingsKey=model==='road'?'star-rush-settings-road-v2':'star-rush-settings-reborn';
+ const fresh=await environment(model);t.after(()=>fresh.w.happyDOM.close());
+ assert.equal(fresh.data.get(name),fresh.q.profileName);assert.equal(JSON.parse(fresh.data.get(profile)).name,fresh.q.profileName);
+ assert.equal(fresh.$('useGarageNickname').hidden,true);assert.equal(fresh.$('useCurrentNickname').hidden,true);
+ fresh.q.complete();assert.equal(fresh.q.attempt.input.name,fresh.q.profileName);
+ // Honest settings persistence status when storage write fails vs recovers:
+ fresh.failWrite.add(settingsKey);
+ fresh.$('settingsBtn').onclick();
+ fresh.$('autoGasSetting').checked=true;fresh.$('autoGasSetting').onchange({target:fresh.$('autoGasSetting')});
+ assert.match(fresh.$('settingsStatus').textContent,/本次设置已生效.*未能保存/);
+ assert.doesNotMatch(fresh.$('settingsStatus').textContent,/会自动保存/);
+ fresh.failWrite.clear();
+ fresh.$('resetSettings').onclick();
+ assert.doesNotMatch(fresh.$('settingsStatus').textContent,/未能保存/);
+ assert.equal(JSON.parse(fresh.data.get(settingsKey)).autoGas,false);
+
+ const corrupted=new Map([[name,'Kept driver'],[profile,'{corrupted-json'],[settingsKey,'{corrupted-settings']]);
+ const broken=await environment(model,{data:corrupted});t.after(()=>broken.w.happyDOM.close());
+ assert.equal(broken.q.profileName,'Kept driver');
+ assert.equal(corrupted.get(profile),'{corrupted-json','corrupted profile bytes are not silently overwritten on boot');
+ assert.match(broken.$('profileStatus').textContent,/未能完整读取本机车库/);
+ assert.match(broken.$('settingsStatus').textContent,/未能读取已保存设置/);
+
+ const oldData=new Map([[name,'Legacy driver']]);
+ const legacy=await environment(model,{data:oldData});t.after(()=>legacy.w.happyDOM.close());
+ assert.equal(legacy.q.profileName,'Legacy driver');assert.equal(legacy.$('roomName').value,'Legacy driver');
+ assert.equal(legacy.$('carName').textContent,'Mint Comet');assert.deepEqual(legacy.writes,[]);
+ assert.match(legacy.$('profileStatus').textContent,/已载入/);assert.equal(oldData.has(profile),false);
+ assert.equal(legacy.$('useGarageNickname').hidden,true);assert.equal(legacy.$('useCurrentNickname').hidden,true);
+ legacy.q.complete();assert.equal(legacy.q.attempt.input.name,'Legacy driver');
+ // These bytes can also represent a legitimate legacy leaderboard/room name change,
+ // not just a failed garage write. Boot and a paint click must preserve both names.
+ const rosterBytes=new Map([[name,'Room driver'],[profile,JSON.stringify({name:'Older garage',car:'Solar Flare',paint:'#edc784'})]]);
+ const retained=new Map(rosterBytes);
+ const cross=await environment(model,{data:rosterBytes});t.after(()=>cross.w.happyDOM.close());
+ assert.equal(cross.q.profileName,'Room driver');assert.equal(cross.$('roomName').value,'Room driver');
+ cross.$('garageGrid').children[0].onclick();
+ assert.deepEqual(rosterBytes,retained);
+ const restore=cross.$('useGarageNickname');assert.ok(restore,'offer the stored garage nickname for a legitimate room-name mismatch');assert.equal(restore.hidden,false);assert.match(restore.textContent,/Older garage/);
+ cross.q.complete();assert.equal(cross.q.attempt.input.name,'Room driver');
+ // If the first key write fails, the saved garage value is still a valid option.
+ cross.$('profileName').value='Third driver';cross.failWrite.add(profile);cross.$('saveProfile').onclick();
+ assert.equal(restore.hidden,false);assert.match(restore.textContent,/Older garage/);
+ cross.failWrite.delete(profile);cross.failWrite.add(name);cross.$('saveProfile').onclick();
+ assert.equal(JSON.parse(rosterBytes.get(profile)).name,'Third driver');assert.equal(rosterBytes.get(name),'Room driver');
+ assert.equal(restore.hidden,true);assert.doesNotMatch(restore.textContent,/Older garage/);
+ assert.match(cross.$('profileStatus').textContent,/未完整保存/);
+ // A fresh read offers the newly written value; expressly choosing the unchanged
+ // room name still works without the garage record taking precedence on its own.
+ const after=await environment(model,{data:rosterBytes});t.after(()=>after.w.happyDOM.close());
+ assert.equal(after.q.profileName,'Room driver');assert.match(after.$('useGarageNickname').textContent,/Third driver/);
+ after.$('useGarageNickname').onclick();assert.equal(after.$('profileName').value,'Third driver');
+ after.$('useCurrentNickname').onclick();assert.equal(after.$('profileName').value,'Room driver');
+ assert.equal(after.q.profileName,'Room driver');assert.equal(JSON.parse(rosterBytes.get(profile)).name,'Third driver');
+ after.$('saveProfile').onclick();
+ assert.equal(JSON.parse(rosterBytes.get(profile)).name,'Room driver');assert.equal(rosterBytes.get(name),'Room driver');
+ assert.equal(after.$('useGarageNickname').hidden,true);
+});
+
 test('adopted module body retains exact fixed source and MIT notice',()=>{
  const source=readFileSync('local-race-save.mjs','utf8'),body=source.slice(source.indexOf('*/\n')+3);
  assert.equal(createHash('sha256').update(body).digest('hex'),'5e7bbef61bbd2e4c503e4a19f7e9a0e9f0f94d6e736e97b8833e0d3956504de7');
  assert.match(source,/MIT License/);assert.match(source,/Copyright \(c\) 2026 dbvv1/);
+});
+
+test('natural road race DNF retains its countdown reason and distinguishes explicit/non-countdown DNF reasons',async t=>{
+ const e=await environment('road'),{w,q,$,data,runsKey,ghostKey}=e;
+ t.after(()=>w.happyDOM.close());
+ // Ordinary start/countdown, then the real fixed-step simulation with idle input.
+ // No result, AI finish, elapsed time, player position or control state is written.
+ q.start();let frames=0,steps=0;
+ while(q.state==='countdown'&&frames<240){frames++;q.frame(frames*1000/60,1/60,false)}
+ assert.equal(q.state,'running');
+ while(q.state==='running'&&steps<120*240){q.physics(1/120);steps++}
+ assert.equal(q.state,'finished');assert.equal(q.race.dnf,true);
+ assert(q.race.firstFinish!==null);assert(q.race.elapsed-q.race.firstFinish>30);
+ assert(q.race.elapsed-q.race.firstFinish<30+1/120+1e-8);
+ assert(q.race.playerS<q.race.distance);
+ assert.equal($('resultDistance').textContent,'DNF');assert.equal($('finished').hidden,false);
+ assert.equal(q.pending,null);assert.equal($('submitRun').disabled,true);
+ assert.equal(q.attempt.receipt.record.status,'skipped');assert.equal(q.attempt.receipt.ghost.status,'skipped');
+ assert.equal(data.has(runsKey),false);assert.equal(data.has(ghostKey),false);
+ t.diagnostic(JSON.stringify({frames,steps,...q.race,note:$('resultNote').textContent,receiptNote:q.attempt.note}));
+ const reason='本局未能在倒计时结束前完赛，可以再挑战一次。';
+ assert.equal(q.race.dnfReason,reason);
+ assert.equal(q.attempt.note,reason);
+ assert.equal($('resultNote').textContent,reason+' 成绩本次不保存；幽灵本次不保存。');
+ const finalNote=$('resultNote').textContent;q.finish();assert.equal($('resultNote').textContent,finalNote);
+
+ // Non-countdown DNF without raceDNFReason does not falsely blame the 30s countdown:
+ q.complete(true);
+ assert.equal(q.attempt.note,'本次未达完赛条件，可重新挑战。');
+ assert.equal($('resultNote').textContent,'本次未达完赛条件，可重新挑战。 成绩本次不保存；幽灵本次不保存。');
+
+ // Explicit raceDNFReason is preserved verbatim in both attempt.note and #resultNote:
+ q.complete(true,'偏离赛程判定未完赛，请返回赛道重新挑战。');
+ assert.equal(q.attempt.note,'偏离赛程判定未完赛，请返回赛道重新挑战。');
+ assert.equal($('resultNote').textContent,'偏离赛程判定未完赛，请返回赛道重新挑战。 成绩本次不保存；幽灵本次不保存。');
+
+ // Next fresh race clears raceDNF and raceDNFReason:
+ q.start();
+ assert.equal(q.race.dnf,false);assert.equal(q.race.dnfReason,'');
+ assert.deepEqual(e.errors,[]);
 });
 
 for(const model of ['road','legacy'])test(model+' actual completion: receipts, isolated retries, retained bad data and restart',async t=>{
@@ -48,7 +218,7 @@ for(const model of ['road','legacy'])test(model+' actual completion: receipts, i
  for(const savedName of [null,'']){seed();if(savedName!==null)data.set('star-rush-name',savedName);q.complete();assert.equal(q.attempt.input.name,'本机车手');assert.equal(JSON.parse(data.get(runsKey)).at(-1).name,'本机车手')}
  seed();q.complete();assert.equal(q.state,'finished');assert.equal(q.attempt.receipt.record.status,'saved');assert.equal(q.attempt.receipt.ghost.status,'saved');assert.match($('resultNote').textContent,/成绩已保存至本浏览器；幽灵已保存至本浏览器/);assert.equal($('retryLocalSave').hidden,true);
  const id=q.attempt.input.run.id,first=JSON.stringify([...data]);q.finish();assert.equal(JSON.stringify([...data]),first);assert.equal(JSON.parse(data.get(runsKey)).filter(r=>r.id===id).length,1);
- if(model==='road'){assert.equal(q.pending,null);assert.equal($('submitRun').disabled,true)}
+ if(model==='road'){assert.equal(q.pending,null);assert.equal($('submitRun').disabled,true);assert.equal(q.attempt.note,'公路记录不参与旧版街机在线榜单。')}
  await q.localBoard();assert.equal($('rankRows').children.length,2);assert.doesNotMatch($('rankStatus').textContent,/还没有成绩/);
  q.start();assert.equal(q.attempt,null);assert.equal(q.ghost.time,120);assert.equal(q.ghost.points[1][1],400);assert.equal($('retryLocalSave').hidden,true);
 

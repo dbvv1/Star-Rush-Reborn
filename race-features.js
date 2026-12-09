@@ -1,4 +1,4 @@
-let raceBots=[],assistedSteer=null,renderStats={drawCalls:0,triangles:0},raceDNF=false;
+let raceBots=[],assistedSteer=null,renderStats={drawCalls:0,triangles:0},raceDNF=false,raceDNFReason='';
 let ghostRun=null,ghostNode=null,ghostPose=null,ghostCursor=0,ghostPoints=[],ghostClock=0,raceSplits=[],lapTimes=[],nextSector=1,nextLap=1,firstFinish=null,featureClock=0;
 const rivalNames=['Aoi / AI','Haru / AI','Rin / AI'],rivalPaint=['#f0a7c8','#b6a7e6','#f1cd90'];
 const routeArrowMeshes=['#a5dbe6','#f0b7c3'].map(col=>{const c=new Collector();bar(c,[-.6,.03,-.38],[.1,.03,0],.055,col);bar(c,[.1,.03,0],[-.6,.03,.38],.055,col);const m=c.finish();m.role='guide';return m});
@@ -8,10 +8,11 @@ function ghostKey(){return 'star-rush-best-reborn-'+(roadDriving?drivingRevision
 function getBestGhost(){const saved=raceSave.readGhost(activeTrackId);if(!saved.ok)announce('本机幽灵不可用',saved.status==='invalid-data'?'现有数据异常，未覆盖；本局不显示幽灵。':'暂时无法读取；本局不显示幽灵。',3);return saved.value}
 function prepareRaceFeatures(){
  if(typeof demoDriving!=='undefined'&&demoDriving)runOrigin='attract-demo';
- raceBots=[];raceDNF=false;firstFinish=null;ghostRun=getBestGhost();ghostPose=null;ghostCursor=0;ghostPoints=[];ghostClock=0;raceSplits=[];lapTimes=[];nextSector=1;nextLap=1;featureClock=0;
+ raceBots=[];raceDNF=false;raceDNFReason='';firstFinish=null;ghostRun=getBestGhost();ghostPose=null;ghostCursor=0;ghostPoints=[];ghostClock=0;raceSplits=[];lapTimes=[];nextSector=1;nextLap=1;featureClock=0;
  $('resultGrid').replaceChildren();$('splitLabel').textContent='SECTOR 1 / 3';$('splitDelta').textContent='';$('lapTimeLabel').textContent='';$('coach').hidden=eventType!=='practice';
  if(raceMode==='circuit'&&eventType==='race'&&!net.room){player.l=-1.8;for(let i=0;i<3;i++){const model=cloneCar(i),startLane=(i%2?-1:1)*1.9;model.root.tint=rivalPaint[i];raceBots.push({s:-3.8*Math.floor((i+1)/2),l:startLane,startLane,targetLane:startLane,speed:0,vS:0,vL:0,spin:0,turnRate:0,roadSteer:0,yaw:0,velocityYaw:0,lateralSpeed:0,contactSound:0,wallStuck:0,color:rivalPaint[i],name:rivalNames[i],node:model.root,finishAt:null,index:i})}}
- if(ghostRun&&settings.ghost&&raceMode==='circuit'&&eventType==='timeTrial'&&!net.room){ghostNode=cloneCar(3).root;ghostNode.tint='#b8e9e6';ghostNode.opacity=.27}else ghostNode=null;
+ // Keep eligible replay data ready; the display setting is applied each frame.
+ if(ghostRun&&raceMode==='circuit'&&eventType==='timeTrial'&&!net.room){ghostNode=cloneCar(3).root;ghostNode.tint='#b8e9e6';ghostNode.opacity=.27}else ghostNode=null;
  // Countdown renders before periodic running updates: initialize the new race HUD now.
  updateLocalPosition();if(eventType==='practice'&&!net.room)updateCoach();
 }
@@ -295,7 +296,7 @@ function updateRaceFeatures(dt){
   while(player.s>=nextSector*CIRCUIT_LENGTH/3&&nextSector<=trackInfo().laps*3){raceSplits.push(raceClock());const best=ghostRun?.splits?.[nextSector-1];$('splitLabel').textContent='SECTOR '+((nextSector-1)%3+1)+' / 3';if(best){const delta=raceClock()-best;$('splitDelta').textContent=(delta>0?'+':'−')+Math.abs(delta).toFixed(2)+' s';$('splitDelta').style.color=delta>0?'#f1b8c6':'#b9edcf'}else $('splitDelta').textContent='分段 '+formatTime(raceClock()-(raceSplits[nextSector-2]||0));nextSector++}
   if(player.s>=nextLap*CIRCUIT_LENGTH){const previous=lapTimes.reduce((a,b)=>a+b,0);lapTimes.push(raceClock()-previous);$('lapTimeLabel').textContent='上一圈 '+formatTime(lapTimes.at(-1));if(nextLap<trackInfo().laps)announce('LAP '+(nextLap+1),'上一圈 '+formatTime(lapTimes.at(-1)),1.5);nextLap++}
  }
- if(firstFinish!==null&&elapsed-firstFinish>30&&player.s<raceDistance()){raceDNF=true;finish();return}
+ if(firstFinish!==null&&elapsed-firstFinish>30&&player.s<raceDistance()){raceDNF=true;raceDNFReason='本局未能在倒计时结束前完赛，可以再挑战一次。';finish();return}
  featureClock+=dt;if(featureClock>.18){featureClock=0;updateLocalPosition()}
 }
 function updateLocalPosition(){
@@ -340,7 +341,10 @@ function drawRaceResults(){
 function completeRaceFeatures(){
  demoDriving=false;drawRaceResults();
  updateLocalPosition();
- if(raceDNF){$('resultDistance').textContent='DNF';$('resultNote').textContent='本局未能在倒计时结束前完赛，可以再挑战一次。';$('submitRun').disabled=true;pendingRun=null}
+ if(raceDNF){
+  const reason=(typeof raceDNFReason==='string'&&raceDNFReason.trim())||(firstFinish!==null&&elapsed-firstFinish>30?'本局未能在倒计时结束前完赛，可以再挑战一次。':'本次未达完赛条件，可重新挑战。');
+  $('resultDistance').textContent='DNF';$('resultNote').textContent=reason;$('submitRun').disabled=true;pendingRun=null;
+ }
  $('coach').hidden=true;
 }
 // Shared renderer cue: speed is the physical magnitude in m/s, not HUD km/h.
@@ -352,10 +356,11 @@ function routeArrowNeedsBrake(curvature,speed){
 function renderRaceFeatures(origin,dt){
  ghostPose=null;
  for(const bot of raceBots){const rr=road(bot.s);bot.node.local=trs(sub(atRoad(bot.s,bot.l,.07),origin),[.97,.97,.97],[0,-rr.h-bot.yaw,Math.atan(rr.slope)]);world.add(bot.node);for(let i=0;i<tires.length;i++){const w=tires[i];bot.node.children[2+i].local=mm(translation(w.x,.41,w.z),rz(-bot.s/.4))}}
- if(ghostNode&&ghostRun?.points?.length&&state==='running'){const points=ghostRun.points,t=raceClock();while(ghostCursor<points.length-2&&points[ghostCursor+1][0]<t)ghostCursor++;const a=points[ghostCursor],b=points[ghostCursor+1],u=clamp((t-a[0])/(b[0]-a[0]||1),0,1),s=mix(a[1],b[1],u),l=mix(a[2],b[2],u),yaw=a[3]+wrapAngle(b[3]-a[3])*u;const jump=mix(a[4],b[4],u);ghostPose={s,l,yaw,jump};const rr=road(s);ghostNode.local=trs(sub(atRoad(s,l,.07+jump),origin),[.97,.97,.97],[0,-rr.h-yaw,0]);world.add(ghostNode)}
+ if(settings.ghost&&ghostNode&&ghostRun?.points?.length>1&&state==='running'){const points=ghostRun.points,t=raceClock();while(ghostCursor>0&&points[ghostCursor][0]>t)ghostCursor--;while(ghostCursor<points.length-2&&points[ghostCursor+1][0]<t)ghostCursor++;const a=points[ghostCursor],b=points[ghostCursor+1],u=clamp((t-a[0])/(b[0]-a[0]||1),0,1),s=mix(a[1],b[1],u),l=mix(a[2],b[2],u),yaw=a[3]+wrapAngle(b[3]-a[3])*u;const jump=mix(a[4],b[4],u);ghostPose={s,l,yaw,jump};const rr=road(s);ghostNode.local=trs(sub(atRoad(s,l,.07+jump),origin),[.97,.97,.97],[0,-rr.h-yaw,0]);world.add(ghostNode)}
  if(settings.line&&state==='running')for(let i=0;i<routeArrows.length;i++){const s=player.s+12+i*9,rr=road(s),lane=clamp(rr.curv*80,-2.1,2.1),n=routeArrows[i];n.mesh=routeArrowMeshes[routeArrowNeedsBrake(rr.curv,player.speed)?1:0];n.local=trs(sub(atRoad(s,lane,.085),origin),[1,1,1],[0,-rr.h,0]);world.add(n)}
 }
-let frameDurations=[],perfClock=0,lastPerfTime=gameClock.now(),gamepadPrior={},gamepadConnected=false;
+let frameDurations=[],perfClock=0,lastPerfTime=gameClock.now(),gamepadPrior={},gamepadConnected=false,gamepadOwner=null;
+const gamepadHeldOnHandoff=new Set();
 function updateDiagnostics(now,dt){
  const duration=now-lastPerfTime;lastPerfTime=now;if(duration>0&&duration<1000)frameDurations.push(duration);if(frameDurations.length>180)frameDurations.shift();perfClock+=dt;if(perfClock<.25)return;perfClock=0;
  const avg=frameDurations.reduce((a,b)=>a+b,0)/(frameDurations.length||1),sorted=[...frameDurations].sort((a,b)=>a-b),p95=sorted[Math.floor(sorted.length*.95)]||0;
@@ -369,7 +374,26 @@ function updateDrivingAssists(dt){
   let curvature=0;for(let d=15;d<=90;d+=10)curvature=Math.max(curvature,Math.abs(road(player.s+d).curv));const safe=clamp(.85/Math.max(.012,curvature),14,48),r=road(player.s),look=atRoad(player.s+clamp(player.speed*.45,12,26),0,0),delta=sub(look,atRoad(player.s,player.l,0)),target=Math.atan2(dot(delta,r.R),dot(delta,r.T)),error=wrapAngle(target-player.velocityYaw);assistedSteer=clamp((error*3+road(player.s+12).curv*player.speed)/1.04,-1,1);input.brake=player.speed>safe+1.5;input.gas=!input.brake;return;
  }
  if(captureRuntime.active)return;
- const pad=navigator.getGamepads?.()[0];if(!pad){if(gamepadConnected){refreshControls();gamepadPrior={};gamepadConnected=false}return}gamepadConnected=true;
- refreshControls();const axis=Math.abs(pad.axes[0]||0)>.13?pad.axes[0]:0;if(axis)assistedSteer=axis;
- const states={gas:pad.buttons[7]?.value>.13,brake:pad.buttons[6]?.value>.13,drift:!!pad.buttons[2]?.pressed,small:!!pad.buttons[0]?.pressed,boost:!!pad.buttons[1]?.pressed};for(const [k,v] of Object.entries(states)){input[k]||=v;if(v&&!gamepadPrior[k]&&k in controlEdges)controlEdges[k]++}gamepadPrior=states;
+ const rawPads=navigator.getGamepads?.();
+ const pads=rawPads?Array.from(rawPads):[];
+ const current=gamepadConnected&&gamepadOwner?pads[gamepadOwner.index]:null;
+ const same=Boolean(current?.connected&&current.id===gamepadOwner.id);
+ // Keep the active pad. Slot 0 retains its old mapping; sparse fallback uses standard controls.
+ const pad=same?current:pads[0]?.connected?pads[0]:pads.find(p=>p?.connected&&p.mapping==='standard');
+ if(!pad){if(gamepadConnected){refreshControls();gamepadPrior={};gamepadConnected=false}return}
+ const handoff=gamepadOwner!==null&&!same;
+ if(!same){const index=Number.isInteger(pad.index)&&pad.index>=0?pad.index:pads.indexOf(pad);gamepadOwner={index,id:pad.id};gamepadPrior={};gamepadHeldOnHandoff.clear()}
+ gamepadConnected=true;
+ refreshControls();const rawAxis=Number(pad.axes?.[0]||0),axis=Number.isFinite(rawAxis)&&Math.abs(rawAxis)>.13?rawAxis:0;if(axis)assistedSteer=axis;
+ const buttons=pad.buttons||[];
+ const trigger=b=>(b?.value??(b?.pressed?1:0))>.13;
+ const states={gas:trigger(buttons[7]),brake:trigger(buttons[6]),drift:!!buttons[2]?.pressed,small:!!buttons[0]?.pressed,boost:!!buttons[1]?.pressed};
+ for(const [k,v] of Object.entries(states)){
+  if(handoff&&v&&k in controlEdges)gamepadHeldOnHandoff.add(k);
+  else if(!v)gamepadHeldOnHandoff.delete(k);
+  // Handling observes levels too; a held replacement action needs release before re-arming.
+  const active=states[k]=v&&!gamepadHeldOnHandoff.has(k);
+  input[k]||=active;if(active&&!gamepadPrior[k]&&k in controlEdges)controlEdges[k]++;
+ }
+ gamepadPrior=states;
 }
