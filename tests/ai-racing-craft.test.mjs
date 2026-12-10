@@ -49,6 +49,7 @@ function assertCarFiniteAndBounded(car,power,tag){
 
 const HOOKS=`window.craftQA={
  player,input,physics,start,reset,updateDrivingAssists,updateRaceFeatures,resolveContacts,
+ rivalRoadControls,RoadVehicleModel,
  road,atRoad,courseDelta,raceDistance,skids,captureRuntime,
  get bots(){return raceBots},
  get state(){return state},set state(v){state=v},
@@ -394,3 +395,46 @@ test('7. Road threshold-braking and rival grip-limit cornering emit pooled aspha
   }
  });
 });
+
+test('8. power-tires-v1 rivalRoadControls post-damping and wall-recovery steering strictly respects closed-loop front peak-slip limit',async()=>{
+ const powerMode=MODES.find(m=>m.power);
+ await withHarness(powerMode,async q=>{
+  q.choose('coast-reborn','race');
+  const M=q.RoadVehicleModel,cfg=M.config,pcfg=M.powerConfig,L=cfg.frontAxle+cfg.rearAxle;
+  const evalFrontSlip=(u,v,rYaw,delta)=>{
+   const fs=-u*Math.sin(delta)+(v+cfg.frontAxle*rYaw)*Math.cos(delta);
+   const ff=u*Math.cos(delta)+(v+cfg.frontAxle*rYaw)*Math.sin(delta);
+   return Math.atan2(fs,Math.max(3,Math.abs(ff)));
+  };
+  const probes=[
+   {name:'straight-slide-pos',s:60,l:1.8,lane:0,yaw:.24,vS:18*Math.cos(.02),vL:-1.9,spin:.18,roadAx:0,roadAy:4.5},
+   {name:'straight-slide-neg',s:70,l:-2.1,lane:0,yaw:-.26,vS:19,vL:2.2,spin:-.22,roadAx:-3.2,roadAy:-5.1},
+   {name:'accel-unloaded-front',s:80,l:2.6,lane:-1.5,yaw:.19,vS:15,vL:-1.1,spin:.12,roadAx:4.4,roadAy:3.0},
+   {name:'braking-hairpin-entry',s:455,l:3.4,lane:-1.2,yaw:.22,vS:21,vL:-2.4,spin:.32,roadAx:-6.8,roadAy:6.2},
+   {name:'extreme-wall-yaw',s:455,l:5.6,lane:0,yaw:1.46,vS:6.5*Math.cos(1.46),vL:6.5*Math.sin(1.46),spin:.15,roadAx:0,roadAy:0},
+  ];
+  for(const pr of probes){
+   const bot={...q.bots[0],...pr,speed:Math.hypot(pr.vS,pr.vL)};
+   const cmd=q.rivalRoadControls(bot,pr.lane,1.0,32);
+   assert.ok(Number.isFinite(cmd.steer)&&Math.abs(cmd.steer)<=1,`${pr.name}: invalid steer ${cmd.steer}`);
+   const cy=Math.cos(bot.yaw),sy=Math.sin(bot.yaw);
+   const u=bot.vS*cy+bot.vL*sy,v=-bot.vS*sy+bot.vL*cy;
+   const steerLim=M.steeringLimit(u),desired=cmd.steer*steerLim;
+   const loads=M.axleLoads(bot.roadAx||0,bot.roadAy||0);
+   const frontLimit=M.axleCapacity(loads.front,cfg.mass*pcfg.gravity*cfg.rearAxle/L);
+   const peakSlip=Math.PI*frontLimit/(2*cfg.mass*55);
+   const reqSlip=Math.abs(evalFrontSlip(u,v,bot.spin,desired));
+   const minAchievable=Math.min(
+    Math.abs(evalFrontSlip(u,v,bot.spin,-steerLim)),
+    Math.abs(evalFrontSlip(u,v,bot.spin,steerLim)),
+    evalFrontSlip(u,v,bot.spin,-steerLim)*evalFrontSlip(u,v,bot.spin,steerLim)<=0?0:Infinity,
+   );
+   if(minAchievable<=peakSlip){
+    assert.ok(reqSlip<=peakSlip*1.005,`${pr.name}: requested front slip ${reqSlip.toFixed(4)} rad exceeded peak ${peakSlip.toFixed(4)} rad`);
+   }else{
+    assert.ok(reqSlip<=minAchievable+1e-3,`${pr.name}: expected full counter-lock min slip ${minAchievable.toFixed(4)}, got ${reqSlip.toFixed(4)}`);
+   }
+  }
+ });
+});
+

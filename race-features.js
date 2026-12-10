@@ -149,22 +149,43 @@ function rivalRoadControls(bot,lane,pace,speedCap){
  const L=RoadVehicleModel.config.frontAxle+RoadVehicleModel.config.rearAxle;
  const kNow=road(bot.s+6).curv,ffCurv=wallPin?0:kNow/clamp(1-kNow*bot.l,.5,1.5);
  let wheel=Math.atan2(2*L*Math.sin(effAngle),Math.max(7,lookAhead))+Math.atan(L*ffCurv)*.55;
- if(powerTiresCandidate&&bot.speed>3.5){
-  const cy=Math.cos(bot.yaw||0),sy=Math.sin(bot.yaw||0);
-  const u=(bot.vS||0)*cy+(bot.vL||0)*sy,v=-(bot.vS||0)*sy+(bot.vL||0)*cy,rYaw=bot.spin||0;
-  if(u>2.5){
-   const cfg=RoadVehicleModel.config,nomFront=cfg.mass*cfg.gripAcceleration*(cfg.rearAxle/L);
-   const frontCap=clamp(bot.roadLoads?.frontLimit||nomFront,nomFront*.35,nomFront*1.65);
-   const peakSlip=clamp(Math.PI*frontCap/(2*cfg.mass*55),.068,.24);
-   const flowAngle=Math.atan2(v+cfg.frontAxle*rYaw,Math.max(3,u));
-   wheel=clamp(wheel,flowAngle-peakSlip*1.08,flowAngle+peakSlip*1.08);
-  }
- }
+ const cy=Math.cos(bot.yaw||0),sy=Math.sin(bot.yaw||0);
+ const u=(bot.vS||0)*cy+(bot.vL||0)*sy,v=-(bot.vS||0)*sy+(bot.vL||0)*cy,rYaw=bot.spin||0;
+ const steerLim=RoadVehicleModel.steeringLimit(powerTiresCandidate?u:Math.max(0,bot.speed));
  const velYaw=bot.speed>.4?Math.atan2(bot.vL,bot.vS):bot.yaw,slip=wrapAngle(bot.yaw-velYaw);
  const slideDamp=powerTiresCandidate&&bot.speed>6&&Math.abs(slip)>.09?slip*.55:0;
- let steer=clamp(wheel/RoadVehicleModel.steeringLimit(Math.max(0,bot.speed))+slideDamp,-1,1);
- if(Math.cos(bot.yaw)<.15&&Math.abs(bot.l)>5.0&&bot.yaw*Math.sign(bot.l)>0){
-  steer=-Math.sign(bot.l);
+ const extremeWallYaw=Math.cos(bot.yaw)<.15&&Math.abs(bot.l)>5.0&&bot.yaw*Math.sign(bot.l)>0;
+ let desiredWheel=extremeWallYaw?-Math.sign(bot.l)*steerLim:wheel+slideDamp*steerLim;
+ if(powerTiresCandidate&&!(extremeWallYaw&&bot.vS<-.4)&&u>=0){
+  const cfg=RoadVehicleModel.config,pcfg=RoadVehicleModel.powerConfig;
+  const loads=RoadVehicleModel.axleLoads(bot.roadAx||0,bot.roadAy||0);
+  const frontLimit=RoadVehicleModel.axleCapacity(loads.front,cfg.mass*pcfg.gravity*cfg.rearAxle/L);
+  if(frontLimit>1e-3){
+   const peakSlip=Math.PI*frontLimit/(2*cfg.mass*55);
+   const evalSlip=d=>{
+    const fs=-u*Math.sin(d)+(v+cfg.frontAxle*rYaw)*Math.cos(d);
+    const ff=u*Math.cos(d)+(v+cfg.frontAxle*rYaw)*Math.sin(d);
+    return Math.atan2(fs,Math.max(3,Math.abs(ff)));
+   };
+   desiredWheel=clamp(desiredWheel,-steerLim,steerLim);
+   const reqSlip=evalSlip(desiredWheel);
+   if(Math.abs(reqSlip)>peakSlip*.995){
+    const targetSlip=Math.sign(reqSlip)*peakSlip*.995;
+    let lo=-steerLim,hi=steerLim;
+    if(evalSlip(lo)<=targetSlip)desiredWheel=lo;
+    else if(evalSlip(hi)>=targetSlip)desiredWheel=hi;
+    else{
+     for(let it=0;it<14;it++){
+      const mid=(lo+hi)*.5;
+      if(evalSlip(mid)>targetSlip)lo=mid;else hi=mid;
+     }
+     desiredWheel=(lo+hi)*.5;
+    }
+   }
+  }
+ }
+ const steer=clamp(desiredWheel/Math.max(1e-6,steerLim),-1,1);
+ if(extremeWallYaw){
   return {steer,brake:bot.vS<-.4,gas:bot.vS>=-.4};
  }
  const heavySlide=powerTiresCandidate&&Math.abs(slip)>.22&&bot.speed>10;

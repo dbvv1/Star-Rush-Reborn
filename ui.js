@@ -149,25 +149,41 @@ function resetTelemetryState(){
   gripBadgeEl.dataset.usage='0%';
  }
 }
+function resolveActiveGamepad(){
+ if(captureRuntime.active)return null;
+ const rawPads=navigator.getGamepads?.();
+ const pads=rawPads?Array.from(rawPads):[];
+ const current=typeof gamepadConnected!=='undefined'&&gamepadConnected&&typeof gamepadOwner!=='undefined'&&gamepadOwner?pads[gamepadOwner.index]:null;
+ const same=Boolean(current?.connected&&current.id===gamepadOwner.id);
+ return same?current:pads[0]?.connected?pads[0]:pads.find(p=>p?.connected&&p.mapping==='standard')||null;
+}
 function readPedalTargets(){
- const pad=!captureRuntime.active?navigator.getGamepads?.()?.[0]:null;
- const padGas=Number(pad?.buttons?.[7]?.value)||0,padBrk=Number(pad?.buttons?.[6]?.value)||0;
+ const pad=resolveActiveGamepad(),buttons=pad?.buttons||[];
+ const readTrig=b=>{const v=Number(b?.value??(b?.pressed?1:0))||0;return v>.13?clamp(v,0,1):0;};
+ const heldSet=typeof gamepadHeldOnHandoff!=='undefined'&&gamepadHeldOnHandoff instanceof Set?gamepadHeldOnHandoff:null;
+ const padGas=heldSet?.has('gas')?0:readTrig(buttons[7]),padBrk=heldSet?.has('brake')?0:readTrig(buttons[6]);
  const keyGas=heldCodes.has('KeyW')||heldCodes.has('ArrowUp')||[...touchPointers.values()].includes('gas');
  const keyBrk=heldCodes.has('KeyS')||heldCodes.has('ArrowDown')||[...touchPointers.values()].includes('brake');
  const activeGas=input.gas||(state==='running'&&(settings.autoGas||demoDriving)&&!input.brake);
- const rawThr=clamp(padGas>.05&&!keyGas?padGas:keyGas||activeGas?1:0,0,1);
- const rawBrk=clamp(padBrk>.05&&!keyBrk?padBrk:keyBrk||input.brake?1:0,0,1);
+ const rawThr=clamp(padGas>0&&!keyGas?padGas:keyGas||activeGas?1:0,0,1);
+ const rawBrk=clamp(padBrk>0&&!keyBrk?padBrk:keyBrk||input.brake?1:0,0,1);
  return {rawThr,rawBrk};
 }
 function computeRoadGripUsage(rawThr,rawBrk){
- const speed=Math.max(0,Number(player.speed)||0);
- const slip=speed>.4?Math.abs(wrapAngle((Number(player.yaw)||0)-(Number(player.velocityYaw)||0))):0;
+ const yaw=Number(player.yaw)||0,cy=Math.cos(yaw),sy=Math.sin(yaw);
+ const rawVS=Number(player.vS)||0,rawVL=Number(player.vL)||0,bodyMag=Math.hypot(rawVS,rawVL);
+ const speed=Math.max(0,Number(player.speed)||bodyMag);
+ const velYaw=Number.isFinite(player.velocityYaw)?player.velocityYaw:yaw;
+ const vx=bodyMag>.05?rawVS:speed*Math.cos(velYaw),vy=bodyMag>.05?rawVL:speed*Math.sin(velYaw);
+ const u=vx*cy+vy*sy,v=-vx*sy+vy*cy;
+ const slip=speed>.4?(u>=.4?Math.abs(Math.atan2(v,u)):Math.atan2(Math.abs(v),Math.max(3,Math.abs(u)))):0;
  const cfg=powerTiresCandidate?RoadVehicleModel.powerConfig:RoadVehicleModel.config;
  const gripAcc=RoadVehicleModel.config.gripAcceleration;
  const latAcc=speed>.4?Math.abs(powerTiresCandidate&&Number.isFinite(player.roadAy)?player.roadAy:speed*(Number(player.turnRate)||Number(player.spin)||0)):0;
  const latUsage=Math.max(slip/.08,latAcc/gripAcc);
- const driveAcc=rawBrk>.05?0:rawThr*Math.min(cfg.driveAcceleration,Math.max(0,(cfg.cruise-speed)*1.5));
- const brakeAcc=speed>.4?rawBrk*RoadVehicleModel.config.brakeAcceleration:0;
+ const reversing=rawBrk>.13&&rawThr<=.13&&(u<-.05||speed<1);
+ const driveAcc=rawBrk>.13?0:rawThr*Math.min(cfg.driveAcceleration,Math.max(0,(cfg.cruise-Math.max(0,u))*1.5));
+ const brakeAcc=reversing?Math.min(2,Math.max(0,(u+3)*2)):speed>.4?rawBrk*RoadVehicleModel.config.brakeAcceleration:0;
  const longAcc=powerTiresCandidate&&Number.isFinite(player.roadAx)?Math.max(Math.abs(player.roadAx),driveAcc,brakeAcc):Math.max(driveAcc,brakeAcc);
  return Math.hypot(latUsage,longAcc/gripAcc);
 }
@@ -193,8 +209,43 @@ function syncRoadTelemetry(dt){
  if(gripBadgeEl.dataset.grip!==gripState)gripBadgeEl.dataset.grip=gripState;
  gripBadgeEl.dataset.usage=Math.round(clamp(telemetryGrip,0,1.5)*100)+'%';
 }
-function sampleGhostTimeAtS(points,targetS){
- const n=points.length;if(!n)return null;
+const ghostHullCache=new WeakMap();
+function getMonotonicGhostPoints(rawPoints){
+ if(!Array.isArray(rawPoints)||!rawPoints.length)return [];
+ const cached=ghostHullCache.get(rawPoints);
+ if(cached&&cached.len===rawPoints.length)return cached.hull;
+ const n=rawPoints.length,ts=new Float64Array(n),ss=new Float64Array(n),prefMax=new Float64Array(n),suffMin=new Float64Array(n);
+ let curMax=-Infinity;
+ for(let i=0;i<n;i++){
+  ts[i]=Math.max(0,Number(rawPoints[i]?.[0])||0);
+  ss[i]=Math.max(0,Number(rawPoints[i]?.[1])||0);
+  if(ss[i]>curMax)curMax=ss[i];
+  prefMax[i]=curMax;
+ }
+ let curMin=Infinity;
+ for(let i=n-1;i>=0;i--){
+  if(ss[i]<curMin)curMin=ss[i];
+  suffMin[i]=curMin;
+ }
+ const hull=[];
+ for(let i=0;i<n;i++){
+  if(prefMax[i]-suffMin[i]>1e-6)continue;
+  if(!hull.length){hull.push([ts[i],ss[i]]);continue;}
+  const prev=hull[hull.length-1],dt=ts[i]-prev[0],ds=ss[i]-prev[1];
+  if(ds<=1e-4)continue;
+  if(dt>.2&&ds<Math.min(.4,dt*.35))continue;
+  hull.push([Math.max(prev[0],ts[i]),ss[i]]);
+ }
+ if(!hull.length)hull.push([ts[0],ss[0]]);
+ const lastH=hull[hull.length-1];
+ if(curMax>lastH[1]+1e-3){
+  hull.push([Math.max(lastH[0],ts[n-1]),curMax]);
+ }
+ ghostHullCache.set(rawPoints,{len:n,hull});
+ return hull;
+}
+function sampleGhostTimeAtS(rawPoints,targetS){
+ const points=getMonotonicGhostPoints(rawPoints),n=points.length;if(!n)return null;
  if(targetS<=points[0][1])return points[0][1]>1e-6?points[0][0]*clamp(targetS/points[0][1],0,1):points[0][0];
  const last=points[n-1];
  if(targetS>=last[1]){
@@ -353,13 +404,16 @@ function enhanceCircuitMinimap(){
  const cx=(b.minX+b.maxX)*.5,cz=(b.minZ+b.maxZ)*.5;
  const project=p=>[w*.5+(p[0]-cx)*sc,h*.5+(p[2]-cz)*sc];
  mc.save();
- mc.strokeStyle='#7fd6f5cc';
- mc.lineWidth=2.2;
+ mc.lineCap='round';
  let gates=0;
  for(const frac of [1/3,2/3]){
-  const sGate=CIRCUIT_LENGTH*frac,a=project(atRoad(sGate,-10.5,0)),c=project(atRoad(sGate,10.5,0));
+  const sGate=CIRCUIT_LENGTH*frac,a=project(atRoad(sGate,-10.8,0)),c=project(atRoad(sGate,10.8,0));
   if(Number.isFinite(a[0])&&Number.isFinite(a[1])&&Number.isFinite(c[0])&&Number.isFinite(c[1])){
-   mc.beginPath();mc.moveTo(a[0],a[1]);mc.lineTo(c[0],c[1]);mc.stroke();gates++;
+   mc.strokeStyle='#142038';mc.lineWidth=4.6;
+   mc.beginPath();mc.moveTo(a[0],a[1]);mc.lineTo(c[0],c[1]);mc.stroke();
+   mc.strokeStyle='#ffd479';mc.lineWidth=2.2;
+   mc.beginPath();mc.moveTo(a[0],a[1]);mc.lineTo(c[0],c[1]);mc.stroke();
+   gates++;
   }
  }
  mc.restore();
@@ -418,7 +472,7 @@ function buildPaceTraceView(bestLapNumber){
  const foot=document.createElement('div');foot.className='pace-trace-foot';
  const readout=document.createElement('span');readout.id='traceInspectReadout';
  const legend=document.createElement('span');legend.className='pace-legend';
- for(const [col,lbl] of [['#8ad8f0','全油'],['#ffd479','极限'],['#ff6b86','制动']]){
+ for(const [col,lbl] of [['#8ad8f0','高速'],['#7ce5c8','中速'],['#ffd479','极限'],['#ff6b86','制动']]){
   const item=document.createElement('span'),dotEl=document.createElement('i');dotEl.style.background=col;
   item.append(dotEl,document.createTextNode(lbl));legend.appendChild(item);
  }
@@ -436,7 +490,9 @@ function buildPaceTraceView(bestLapNumber){
   for(const s of samples)if(s.speedKmh>topS.speedKmh)topS=s;
   let launched=activeLap>1;
   const rollingSamples=samples.filter(s=>{if(s.speedKmh>=topS.speedKmh*.78||s.sMod>=110)launched=true;return launched;});
-  const apexPool=rollingSamples.length?rollingSamples:samples;
+  const postLaunch=rollingSamples.length?rollingSamples:samples;
+  const cornerSamples=postLaunch.filter(s=>Math.abs(road(s.sMod).curv)>=.0028);
+  const apexPool=cornerSamples.length?cornerSamples:postLaunch;
   let minS=apexPool[0];
   for(const s of apexPool)if(s.speedKmh<minS.speedKmh)minS=s;
   const limCount=samples.filter(s=>s.braking||s.grip>=.8).length;

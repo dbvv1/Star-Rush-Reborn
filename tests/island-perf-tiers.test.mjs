@@ -101,6 +101,7 @@ const hooks = `window.__islandQA = {
     return {rs, renderCpuMs, view, drawLen: drawList.length};
   },
   get drawList() { return drawList; },
+  get input() { return input; },
   get chunks() { return chunks; },
   get routeArrowMeshes() { return routeArrowMeshes; },
   get threeBackend() { return threeBackend; },
@@ -131,8 +132,8 @@ const shellHtml = readFileSync('game-shell.html', 'utf8')
   .replace('<!--GAME_SCRIPT-->', '')
   .replace(/<iframe[^>]*id="spotifyPlayer"[^>]*><\/iframe>/g, '<div id="spotifyPlayer"></div>');
 
-async function createIslandSession() {
-  const w = new Window({url: 'https://race.test/', settings: {disableIframePageLoading: true, handleDisabledFileLoadingAsSuccess: true}});
+async function createIslandSession(url = 'https://race.test/') {
+  const w = new Window({url, settings: {disableIframePageLoading: true, handleDisabledFileLoadingAsSuccess: true}});
   const stubThree = makeInstrumentedThree();
   w.devicePixelRatio = 1.5;
   w.requestAnimationFrame = () => 1;
@@ -246,7 +247,11 @@ test('coast-island-v1 enforces monotonic tier budgets (high > medium > low), ded
 
       for (const batch of backend.batches.values()) {
         if (!batch.visible) continue;
-        assert.equal(batch.material.isMeshLambertMaterial, true, 'low tier uses lightweight MeshLambertMaterial');
+        assert.equal(
+          Boolean(batch.material.isMeshLambertMaterial || batch.material.isMeshBasicMaterial),
+          true,
+          'low tier uses lightweight MeshLambertMaterial (or unlit MeshBasicMaterial for self-luminous brake lamps)',
+        );
         assert.equal(batch.castShadow, false);
       }
       assert.equal(countRenderedByMesh(m => m.role === 'foam' || m.role === 'petal'), 0, 'low tier sheds secondary sea foam and floating petals');
@@ -357,3 +362,36 @@ test('world-anchored static InstancedMesh batches skip per-frame matrix re-uploa
     await w.happyDOM.close();
   }
 });
+
+test('unlit 3-layer brake lamp meshes bind to light-independent MeshBasicMaterial without shadow casting or receiving in both island and baseline Three.js backends', async () => {
+  for (const url of ['https://race.test/', 'https://race.test/?scene=baseline']) {
+    const {w, qa} = await createIslandSession(url);
+    try {
+      qa.snapCamera();
+      qa.setQuality('high');
+      qa.input.gas = false;
+      qa.input.brake = true;
+      qa.renderAt(340.5, 6500);
+      const unlitDrawItems = qa.drawList.filter(d => d.mesh?.unlit === true && d.mesh.sourceIndices?.length > 0);
+      assert.ok(unlitDrawItems.length >= 2, `${url}: expected >=2 unlit left/right brake-lamp draw items, got ${unlitDrawItems.length}`);
+      const unlitIds = new Set(unlitDrawItems.map(d => d.mesh.renderId).filter(Boolean));
+      const instancedChildren = qa.threeBackend.scene.children.filter(c => c.isInstancedMesh && c.visible && c.count > 0);
+      let matchedBatches = 0, matchedInstances = 0;
+      for (const batch of instancedChildren) {
+        const isUnlitGeo = qa.threeBackend.geometries
+          ? [...unlitIds].some(id => batch.geometry === qa.threeBackend.geometries.get(id + ':'))
+          : batch.material?.isMeshBasicMaterial && batch !== qa.threeBackend.contactShadow;
+        if (!isUnlitGeo) continue;
+        matchedBatches++;
+        matchedInstances += batch.count;
+        assert.equal(batch.material.isMeshBasicMaterial, true, `${url}: unlit lamp batch must use light-independent MeshBasicMaterial`);
+        assert.equal(batch.castShadow, false, `${url}: unlit lamp batch must not cast shadows`);
+        assert.equal(batch.receiveShadow, false, `${url}: unlit lamp batch must not receive scene shadows`);
+      }
+      assert.ok(matchedBatches >= 1 && matchedInstances >= unlitDrawItems.length, `${url}: expected active MeshBasicMaterial brake-lamp batch covering all ${unlitDrawItems.length} lamp instances, got batches=${matchedBatches}, instances=${matchedInstances}`);
+    } finally {
+      await w.happyDOM.close();
+    }
+  }
+});
+

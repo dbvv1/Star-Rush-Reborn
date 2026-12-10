@@ -11,7 +11,7 @@ const hooks = `
 window.telemetryQA = {
   player, input, heldCodes, physics, reset, start, finish, goHome,
   prepareRaceFeatures, updateRaceFeatures, updateDrivingAssists, updateHUD,
-  chooseTrack, chooseMode, trackInfo, raceDistance, raceClock, formatTime,
+  chooseTrack, chooseMode, trackInfo, raceDistance, raceClock, formatTime, sampleGhostTimeAtS,
   get state() { return state; }, set state(v) { state = v; },
   get elapsed() { return elapsed; }, set elapsed(v) { elapsed = v; },
   get event() { return eventType; }, set event(v) { eventType = v; },
@@ -378,7 +378,104 @@ test('post-race circuit telemetry trace records multi-lap speed/braking samples,
     cvs.dispatchEvent(new win.MouseEvent('click', {clientX: 120, clientY: 55}));
     const readout = doc.getElementById('traceInspectReadout').textContent;
     assert.match(readout, /^s \d+ m · \d+ km\/h · (?:GRIP|EDGE|SLIP|BRK) \d+%$/);
+    const legendLabels = [...wrap.querySelectorAll('.pace-legend > span')].map(el => el.textContent.trim());
+    assert.deepEqual(legendLabels, ['高速', '中速', '极限', '制动'], '4-band speed/grip/braking legend matches encoded stroke states');
   } finally {
     await win.happyDOM.close();
   }
 });
+
+test('reverse-containing PB ghost trace interpolates monotonically without multi-second spatial delta jumps', async () => {
+  const reversalPoints = [
+    [0.0, 0.0, 0, 0, 0],
+    [7.6, 95.0, 0, 0, 0],
+    [8.0, 100.0, 0, 0, 0],
+    [8.4, 105.0, 0, 0, 0],
+    [10.2, 100.0, 0, 0, 0],
+    [12.0, 95.001, 0, 0, 0],
+    [16.0, 100.0, 0, 0, 0],
+    [16.0008, 100.01, 0, 0, 0],
+    [16.4, 105.0, 0, 0, 0],
+    [16.5, 106.5, 0, 0, 0],
+    [48.0, 500.0, 0, 0, 0],
+  ];
+  const win = await bootClient('road', 'http://localhost:8787/road');
+  try {
+    const qa = win.telemetryQA;
+    const t100 = qa.sampleGhostTimeAtS(reversalPoints, 100.0);
+    const t10001 = qa.sampleGhostTimeAtS(reversalPoints, 100.01);
+    assert.ok(Math.abs(t10001 - t100) < 0.02, `expected smooth interpolation across 100.00->100.01m, got jump ${t100} -> ${t10001}`);
+    let prevT = -Infinity;
+    for (let s = 0; s <= 500; s += 0.5) {
+      const t = qa.sampleGhostTimeAtS(reversalPoints, s);
+      assert.ok(Number.isFinite(t) && t >= prevT - 1e-9, `non-monotonic ghost time at s=${s}: ${t} < ${prevT}`);
+      if (prevT > -Infinity) assert.ok(t - prevT < 0.6, `discontinuous jump at s=${s}: dt=${t - prevT}`);
+      prevT = t;
+    }
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test('straight reversing stays in GRIP, telemetry shows STR label, active standard gamepad slot obeys 0.13 deadzone, and APEX MIN filters out slow straight samples', async () => {
+  const win = await bootClient('road', 'http://localhost:8787/road');
+  try {
+    const qa = win.telemetryQA;
+    const doc = win.document;
+    assert.equal(doc.querySelector('#roadTelemetry .steer-label')?.textContent, 'STR', 'steering gauge displays visible STR label');
+
+    qa.event = 'timeTrial';
+    qa.chooseTrack('coast-reborn');
+    qa.start(false);
+    qa.state = 'running';
+    qa.settings.autoGas = false;
+
+    qa.input.gas = false;
+    qa.input.brake = true;
+    Object.assign(qa.player, {vS: -1.83, vL: 0, speed: 1.83, yaw: 0, velocityYaw: Math.PI, turnRate: 0, spin: 0});
+    for (let i = 0; i < 20; i++) qa.updateHUD(0.05);
+    const grip = doc.getElementById('gripBadge');
+    assert.equal(grip.textContent, 'GRIP', `straight reversing must not report SLIP (got ${grip.textContent}, usage=${grip.dataset.usage})`);
+
+    qa.input.brake = false;
+    Object.assign(qa.player, {vS: 10, vL: 0, speed: 10, yaw: 0, velocityYaw: 0});
+    const fakePad = {
+      index: 1,
+      id: 'Xbox Wireless Controller',
+      connected: true,
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({length: 8}, (_, idx) => (idx === 7 ? {value: 0.10, pressed: false} : {value: 0, pressed: false})),
+    };
+    win.navigator.getGamepads = () => [null, fakePad];
+    qa.updateDrivingAssists(0.016);
+    for (let i = 0; i < 16; i++) qa.updateHUD(0.05);
+    assert.ok(parseFloat(doc.getElementById('thrBar').style.width) < 1.5, 'trigger 0.10 <= 0.13 deadzone stays at 0% throttle');
+
+    fakePad.buttons[7] = {value: 0.64, pressed: true};
+    qa.input.gas = false;
+    qa.updateDrivingAssists(0.016);
+    for (let i = 0; i < 16; i++) qa.updateHUD(0.05);
+    const thrPct = parseFloat(doc.getElementById('thrBar').style.width);
+    assert.ok(thrPct > 58 && thrPct < 70, `active slot-1 pad analog trigger 0.64 should render ~64% throttle, got ${thrPct}%`);
+    win.navigator.getGamepads = () => [];
+
+    qa.traceSamples.length = 0;
+    qa.traceSamples.push(
+      {lap: 1, sMod: 20, speedKmh: 28, grip: 0.35, braking: false},
+      {lap: 1, sMod: 135, speedKmh: 54, grip: 0.22, braking: false},
+      {lap: 1, sMod: 260, speedKmh: 112, grip: 0.40, braking: false},
+      {lap: 1, sMod: 455, speedKmh: 68, grip: 0.91, braking: false},
+      {lap: 1, sMod: 950, speedKmh: 76, grip: 0.85, braking: true},
+    );
+    qa.splits = [22.0, 44.0, 66.0];
+    qa.player.s = qa.raceDistance();
+    qa.elapsed = 69;
+    qa.finish();
+    assert.equal(doc.getElementById('traceMinApex').textContent, '68 km/h', 'APEX MIN ignores slow straight sample (54 km/h @ 135m) and selects real corner apex (68 km/h @ 455m)');
+    assert.match(doc.getElementById('traceInspectReadout').textContent, /弯心 s 455 m \(68 km\/h\)/);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+

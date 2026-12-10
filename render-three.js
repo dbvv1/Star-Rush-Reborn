@@ -153,9 +153,9 @@ export function createThreeBackend(canvas,{shading='toon',hemisphereIntensity=2.
     shadowArr[o+12]=m[12]+yx*.024;shadowArr[o+13]=baseY+yy*.024;shadowArr[o+14]=m[14]+yz*.024;shadowArr[o+15]=1;
     shadowCount++;
    }
-   const g=geometry(mesh,d.tint),opacity=d.opacity??1,effShadow=!isLow&&Boolean(d.shadow),key=g.id+':'+(effShadow?1:0)+':'+opacity;
+   const g=geometry(mesh,d.tint),opacity=d.opacity??1,unlit=Boolean(mesh.unlit),effShadow=!unlit&&!isLow&&Boolean(d.shadow),key=g.id+':'+(effShadow?1:0)+':'+opacity+(unlit?':u':'');
    let group=groupPool.get(key);
-   if(!group){group={key,geometry:g,shadow:effShadow,opacity,items:[],epoch:0};groupPool.set(key,group);}
+   if(!group){group={key,geometry:g,shadow:effShadow,opacity,unlit,items:[],epoch:0};groupPool.set(key,group);}
    if(group.epoch!==epoch){group.epoch=epoch;group.items.length=0;activeGroups.push(group);}
    group.items.push(d);
   }
@@ -167,19 +167,20 @@ export function createThreeBackend(canvas,{shading='toon',hemisphereIntensity=2.
    let batch=batches.get(key);
    if(!batch||batch.instanceMatrix.count<count){
     if(batch){scene.remove(batch);batch.dispose()}
-    let material=materials.get(g.opacity);
+    const matKey=g.unlit?'u:'+g.opacity:String(g.opacity);
+    let material=materials.get(matKey);
     if(!material){
      const params={vertexColors:true,transparent:g.opacity<1,opacity:g.opacity,depthWrite:g.opacity>=1};
-     material=shading==='lambert'?new THREE.MeshLambertMaterial(params):new THREE.MeshToonMaterial({...params,gradientMap:tones});
-     materials.set(g.opacity,material);
+     material=g.unlit?new THREE.MeshBasicMaterial(params):shading==='lambert'?new THREE.MeshLambertMaterial(params):new THREE.MeshToonMaterial({...params,gradientMap:tones});
+     materials.set(matKey,material);
     }
     const cap=Math.max(4,count+8);
     batch=new THREE.InstancedMesh(g.geometry,material,cap);
-    batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);batch.frustumCulled=true;batch.receiveShadow=g.opacity>=1;
+    batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);batch.frustumCulled=true;batch.receiveShadow=!g.unlit&&g.opacity>=1;
     batch._prevCount=0;batch._worldAnchored=false;batch._prevRefs=new Array(cap);
     scene.add(batch);batches.set(key,batch);
    }
-   batch.count=count;batch.castShadow=g.shadow&&!isLow;batch.visible=true;
+   batch.count=count;batch.castShadow=!g.unlit&&g.shadow&&!isLow;batch.visible=true;
    batch.position.set(-ox,-oy,-oz);
    const anchored=Boolean(origin),arr=batch.instanceMatrix.array,refs=batch._prevRefs;
    let dirty=batch._prevCount!==count||batch._worldAnchored!==anchored;
@@ -222,5 +223,5 @@ export function createThreeBackend(canvas,{shading='toon',hemisphereIntensity=2.
   }
   renderer.shadowMap.enabled=!isLow;renderer.render(scene,camera);return {drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,effectiveQuality:quality};
  }
- return {render,renderer,scene,contactShadow:contactShadow.mesh,assetsReady:panorama?.ready??Promise.resolve({status:'disabled'}),get skyReady(){return Boolean(panorama?.active);},disposeSky:releaseSky};
+ return {render,renderer,scene,batches,materials,geometries,contactShadow:contactShadow.mesh,assetsReady:panorama?.ready??Promise.resolve({status:'disabled'}),get skyReady(){return Boolean(panorama?.active);},disposeSky:releaseSky};
 }

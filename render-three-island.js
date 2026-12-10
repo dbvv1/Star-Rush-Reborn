@@ -132,6 +132,15 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
  }
 
  function getMaterial(tierShading,sample,opacity){
+  if(sample.unlit){
+   const materialKey='unlit|'+opacity;
+   let material=materials.get(materialKey);
+   if(!material){
+    material=new THREE.MeshBasicMaterial({vertexColors:true,transparent:opacity<1,opacity,depthWrite:opacity>=1});
+    materials.set(materialKey,material);
+   }
+   return material;
+  }
   const roughness=meshRoughness(sample),foam=Boolean(sample.foamTexture);
   const special=sample.stripeTexture?sample.stripeTexture.join('|')+'|'+(sample.stripePattern||'vertical'):foam?'waves'+(sample.foamVariant||''):'';
   const materialKey=tierShading+'|'+opacity+'|'+(tierShading==='standard'?roughness.toFixed(2):'d')+'|'+special;
@@ -318,10 +327,11 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
      if(dx*dx+dy*dy+dz*dz>(mesh.smallDecor?smallMax2:propMax2))continue;
     }
    }
-   const effShadow=!isLow&&Boolean(d.shadow)&&!(isMed&&(role==='road'||mesh.smallDecor));
-   const g=geometry(mesh,d.tint),opacity=d.opacity??1,key=g.id+':'+(effShadow?1:0)+':'+opacity;
+   const unlit=Boolean(mesh.unlit);
+   const effShadow=!unlit&&!isLow&&Boolean(d.shadow)&&!(isMed&&(role==='road'||mesh.smallDecor));
+   const g=geometry(mesh,d.tint),opacity=d.opacity??1,key=g.id+':'+(effShadow?1:0)+':'+opacity+(unlit?':u':'');
    let group=groupPool.get(key);
-   if(!group){group={key,geometry:g,sample:mesh,shadow:effShadow,opacity,items:[],epoch:0};groupPool.set(key,group);}
+   if(!group){group={key,geometry:g,sample:mesh,shadow:effShadow,opacity,unlit,items:[],epoch:0};groupPool.set(key,group);}
    if(group.epoch!==epoch){group.epoch=epoch;group.items.length=0;group.sample=mesh;activeGroups.push(group);}
    group.items.push(d);
   }
@@ -339,7 +349,7 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
     batch=new THREE.InstancedMesh(g.geometry,material,cap);
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     batch.frustumCulled=true;
-    batch.receiveShadow=g.opacity>=1;
+    batch.receiveShadow=!g.unlit&&g.opacity>=1;
     batch._prevCount=0;
     batch._worldAnchored=false;
     batch._prevRefs=new Array(cap);
@@ -349,8 +359,8 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
     batch.material=material;
    }
    batch.count=count;
-   batch.castShadow=g.shadow&&!isLow;
-   batch.receiveShadow=g.opacity>=1&&!isLow;
+   batch.castShadow=!g.unlit&&g.shadow&&!isLow;
+   batch.receiveShadow=!g.unlit&&g.opacity>=1&&!isLow;
    batch.visible=true;
    batch.position.set(-ox,-oy,-oz);
 
