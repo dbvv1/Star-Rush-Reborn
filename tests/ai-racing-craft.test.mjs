@@ -412,6 +412,8 @@ test('8. power-tires-v1 rivalRoadControls post-damping and wall-recovery steerin
    {name:'accel-unloaded-front',s:80,l:2.6,lane:-1.5,yaw:.19,vS:15,vL:-1.1,spin:.12,roadAx:4.4,roadAy:3.0},
    {name:'braking-hairpin-entry',s:455,l:3.4,lane:-1.2,yaw:.22,vS:21,vL:-2.4,spin:.32,roadAx:-6.8,roadAy:6.2},
    {name:'extreme-wall-yaw',s:455,l:5.6,lane:0,yaw:1.46,vS:6.5*Math.cos(1.46),vL:6.5*Math.sin(1.46),spin:.15,roadAx:0,roadAy:0},
+   {name:'extreme-wall-neg-vS-pos-u',s:455,l:5.6,lane:0,yaw:1.46,vS:-1,vL:1.46,spin:-.5,roadAx:0,roadAy:0},
+   {name:'extreme-wall-body-reverse',s:455,l:-5.8,lane:0,yaw:-1.52,vS:.9,vL:1.8,spin:.35,roadAx:0,roadAy:0},
   ];
   for(const pr of probes){
    const bot={...q.bots[0],...pr,speed:Math.hypot(pr.vS,pr.vL)};

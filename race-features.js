@@ -156,12 +156,12 @@ function rivalRoadControls(bot,lane,pace,speedCap){
  const slideDamp=powerTiresCandidate&&bot.speed>6&&Math.abs(slip)>.09?slip*.55:0;
  const extremeWallYaw=Math.cos(bot.yaw)<.15&&Math.abs(bot.l)>5.0&&bot.yaw*Math.sign(bot.l)>0;
  let desiredWheel=extremeWallYaw?-Math.sign(bot.l)*steerLim:wheel+slideDamp*steerLim;
- if(powerTiresCandidate&&!(extremeWallYaw&&bot.vS<-.4)&&u>=0){
+ if(powerTiresCandidate){
   const cfg=RoadVehicleModel.config,pcfg=RoadVehicleModel.powerConfig;
   const loads=RoadVehicleModel.axleLoads(bot.roadAx||0,bot.roadAy||0);
   const frontLimit=RoadVehicleModel.axleCapacity(loads.front,cfg.mass*pcfg.gravity*cfg.rearAxle/L);
   if(frontLimit>1e-3){
-   const peakSlip=Math.PI*frontLimit/(2*cfg.mass*55);
+   const peakSlip=Math.PI*frontLimit/(2*cfg.mass*55),cap=peakSlip*.995;
    const evalSlip=d=>{
     const fs=-u*Math.sin(d)+(v+cfg.frontAxle*rYaw)*Math.cos(d);
     const ff=u*Math.cos(d)+(v+cfg.frontAxle*rYaw)*Math.sin(d);
@@ -169,24 +169,37 @@ function rivalRoadControls(bot,lane,pace,speedCap){
    };
    desiredWheel=clamp(desiredWheel,-steerLim,steerLim);
    const reqSlip=evalSlip(desiredWheel);
-   if(Math.abs(reqSlip)>peakSlip*.995){
-    const targetSlip=Math.sign(reqSlip)*peakSlip*.995;
-    let lo=-steerLim,hi=steerLim;
-    if(evalSlip(lo)<=targetSlip)desiredWheel=lo;
-    else if(evalSlip(hi)>=targetSlip)desiredWheel=hi;
-    else{
+   if(Math.abs(reqSlip)>cap){
+    const targetSlip=Math.sign(reqSlip)*cap;
+    let bestD=desiredWheel,bestViol=Math.abs(reqSlip)-cap,bestDist=Infinity;
+    let bLo=null,bHi=null,prevD=-steerLim,prevVal=evalSlip(-steerLim);
+    for(let k=0;k<=32;k++){
+     const cand=-steerLim+(2*steerLim*k)/32,val=k===0?prevVal:evalSlip(cand);
+     const viol=Math.max(0,Math.abs(val)-cap),dist=Math.abs(cand-desiredWheel);
+     if(viol<bestViol-1e-9||(Math.abs(viol-bestViol)<=1e-9&&dist<bestDist)){
+      bestViol=viol;bestDist=dist;bestD=cand;
+     }
+     if(k>0&&(prevVal-targetSlip)*(val-targetSlip)<=0){
+      if(bLo===null||Math.abs(.5*(prevD+cand)-desiredWheel)<Math.abs(.5*(bLo+bHi)-desiredWheel)){
+       bLo=prevD;bHi=cand;
+      }
+     }
+     prevD=cand;prevVal=val;
+    }
+    if(bLo!==null){
+     let lo=bLo,hi=bHi,fLo=evalSlip(lo)-targetSlip;
      for(let it=0;it<14;it++){
-      const mid=(lo+hi)*.5;
-      if(evalSlip(mid)>targetSlip)lo=mid;else hi=mid;
+      const mid=(lo+hi)*.5,fMid=evalSlip(mid)-targetSlip;
+      if(fLo*fMid<=0)hi=mid;else{lo=mid;fLo=fMid;}
      }
      desiredWheel=(lo+hi)*.5;
-    }
+    }else desiredWheel=bestD;
    }
   }
  }
  const steer=clamp(desiredWheel/Math.max(1e-6,steerLim),-1,1);
  if(extremeWallYaw){
-  return {steer,brake:bot.vS<-.4,gas:bot.vS>=-.4};
+  return {steer,brake:u<-.4,gas:u>=-.4};
  }
  const heavySlide=powerTiresCandidate&&Math.abs(slip)>.22&&bot.speed>10;
  const brake=bot.speed>safe+.55;

@@ -412,6 +412,50 @@ test('reverse-containing PB ghost trace interpolates monotonically without multi
       if (prevT > -Infinity) assert.ok(t - prevT < 0.6, `discontinuous jump at s=${s}: dt=${t - prevT}`);
       prevT = t;
     }
+
+    // Reproduce 120Hz stop-and-reverse Coast PB run followed by 60Hz full-throttle pursuit:
+    // verify displayed #splitDelta never jumps by multi-seconds across consecutive 60Hz frames!
+    qa.event = 'timeTrial';
+    qa.chooseTrack('coast-reborn');
+    qa.start(false);
+    qa.state = 'running';
+    const refTrace = [];
+    let sampleAcc = 0;
+    for (let tick = 0; tick < 120 * 24; tick++) {
+      const tSec = tick / 120;
+      if (tSec < 4.0) { qa.input.gas = true; qa.input.brake = false; }
+      else if (tSec < 8.5) { qa.input.gas = false; qa.input.brake = true; }
+      else if (tSec < 10.6) { qa.input.gas = false; qa.input.brake = false; }
+      else { qa.input.gas = true; qa.input.brake = false; }
+      qa.physics(1 / 120);
+      sampleAcc += 1 / 120;
+      if (sampleAcc >= 0.1) {
+        sampleAcc = 0;
+        refTrace.push([Number(tSec.toFixed(3)), Number(qa.player.s.toFixed(3)), 0, 0, 0]);
+      }
+    }
+    refTrace.push([124.8, Number(qa.raceDistance().toFixed(3)), 0, 0, 0]);
+    qa.start(false);
+    qa.state = 'running';
+    qa.ghostRun = {version: 1, track: 'coast-reborn', time: 124.8, splits: [45, 85, 124.8], laps: [124.8], date: 1733700000000, points: refTrace};
+    let prevGhostT = null, maxFrameGhostStep = 0;
+    for (let frame = 0; frame < 60 * 14; frame++) {
+      qa.input.gas = true;
+      qa.input.brake = false;
+      qa.physics(1 / 120);
+      qa.physics(1 / 120);
+      qa.updateHUD(1 / 60);
+      if (qa.player.s > 8) {
+        const gt = qa.sampleGhostTimeAtS(refTrace, qa.player.s);
+        if (prevGhostT !== null) {
+          const step = Math.abs(gt - prevGhostT);
+          if (step > maxFrameGhostStep) maxFrameGhostStep = step;
+          assert.ok(step < 0.25, `60Hz frame ghostTime jumped by ${step.toFixed(3)}s at s=${qa.player.s.toFixed(2)}m`);
+        }
+        prevGhostT = gt;
+      }
+    }
+    assert.ok(maxFrameGhostStep < 0.25, `expected bounded 60Hz ghost step < 0.25s, got ${maxFrameGhostStep}`);
   } finally {
     await win.happyDOM.close();
   }

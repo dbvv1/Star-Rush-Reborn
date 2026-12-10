@@ -210,14 +210,16 @@ function syncRoadTelemetry(dt){
  gripBadgeEl.dataset.usage=Math.round(clamp(telemetryGrip,0,1.5)*100)+'%';
 }
 const ghostHullCache=new WeakMap();
-function getMonotonicGhostPoints(rawPoints){
+function getMonotonicGhostPoints(rawPoints,finishTime=NaN,finishDist=NaN){
  if(!Array.isArray(rawPoints)||!rawPoints.length)return [];
+ const fT=Number.isFinite(finishTime)?finishTime:-1,fD=Number.isFinite(finishDist)?finishDist:-1;
  const cached=ghostHullCache.get(rawPoints);
- if(cached&&cached.len===rawPoints.length)return cached.hull;
+ if(cached&&cached.len===rawPoints.length&&cached.fT===fT&&cached.fD===fD)return cached.hull;
  const n=rawPoints.length,ts=new Float64Array(n),ss=new Float64Array(n),prefMax=new Float64Array(n),suffMin=new Float64Array(n);
- let curMax=-Infinity;
+ let curMax=-Infinity,curT=0;
  for(let i=0;i<n;i++){
-  ts[i]=Math.max(0,Number(rawPoints[i]?.[0])||0);
+  curT=Math.max(curT,Math.max(0,Number(rawPoints[i]?.[0])||0));
+  ts[i]=curT;
   ss[i]=Math.max(0,Number(rawPoints[i]?.[1])||0);
   if(ss[i]>curMax)curMax=ss[i];
   prefMax[i]=curMax;
@@ -227,25 +229,39 @@ function getMonotonicGhostPoints(rawPoints){
   if(ss[i]<curMin)curMin=ss[i];
   suffMin[i]=curMin;
  }
- const hull=[];
+ const cands=[];
  for(let i=0;i<n;i++){
   if(prefMax[i]-suffMin[i]>1e-6)continue;
-  if(!hull.length){hull.push([ts[i],ss[i]]);continue;}
-  const prev=hull[hull.length-1],dt=ts[i]-prev[0],ds=ss[i]-prev[1];
-  if(ds<=1e-4)continue;
-  if(dt>.2&&ds<Math.min(.4,dt*.35))continue;
-  hull.push([Math.max(prev[0],ts[i]),ss[i]]);
+  if(!cands.length||ss[i]>cands[cands.length-1][1]+1e-4)cands.push([ts[i],ss[i]]);
  }
- if(!hull.length)hull.push([ts[0],ss[0]]);
- const lastH=hull[hull.length-1];
- if(curMax>lastH[1]+1e-3){
-  hull.push([Math.max(lastH[0],ts[n-1]),curMax]);
+ if(!cands.length)cands.push([ts[0],ss[0]]);
+ if(curMax>cands[cands.length-1][1]+1e-3)cands.push([ts[n-1],curMax]);
+ if(fD>cands[cands.length-1][1]+1e-3&&fT>=cands[cands.length-1][0])cands.push([fT,fD]);
+ let hull;
+ if(cands.length<=2){
+  hull=cands;
+ }else{
+  const first=cands[0],last=cands[cands.length-1],spanS=Math.max(1e-4,last[1]-first[1]);
+  const maxSlope=Math.max(.28,1.25*(last[0]-first[0])/spanS);
+  const phiEnd=last[0]-maxSlope*last[1];
+  hull=[first];
+  let lastPhi=first[0]-maxSlope*first[1];
+  for(let i=1;i<cands.length-1;i++){
+   const pt=cands[i],phi=pt[0]-maxSlope*pt[1];
+   if(phi<phiEnd-1e-9||phi>lastPhi+1e-9)continue;
+   if(pt[1]<=hull[hull.length-1][1]+1e-4)continue;
+   hull.push(pt);
+   lastPhi=phi;
+  }
+  hull.push(last);
  }
- ghostHullCache.set(rawPoints,{len:n,hull});
+ ghostHullCache.set(rawPoints,{len:n,fT,fD,hull});
  return hull;
 }
 function sampleGhostTimeAtS(rawPoints,targetS){
- const points=getMonotonicGhostPoints(rawPoints),n=points.length;if(!n)return null;
+ const useRunEnd=rawPoints===ghostRun?.points&&Number.isFinite(ghostRun?.time);
+ const points=getMonotonicGhostPoints(rawPoints,useRunEnd?ghostRun.time:NaN,useRunEnd?raceDistance():NaN);
+ const n=points.length;if(!n)return null;
  if(targetS<=points[0][1])return points[0][1]>1e-6?points[0][0]*clamp(targetS/points[0][1],0,1):points[0][0];
  const last=points[n-1];
  if(targetS>=last[1]){
@@ -492,18 +508,19 @@ function buildPaceTraceView(bestLapNumber){
   const rollingSamples=samples.filter(s=>{if(s.speedKmh>=topS.speedKmh*.78||s.sMod>=110)launched=true;return launched;});
   const postLaunch=rollingSamples.length?rollingSamples:samples;
   const cornerSamples=postLaunch.filter(s=>Math.abs(road(s.sMod).curv)>=.0028);
-  const apexPool=cornerSamples.length?cornerSamples:postLaunch;
-  let minS=apexPool[0];
-  for(const s of apexPool)if(s.speedKmh<minS.speedKmh)minS=s;
+  let minS=null;
+  for(const s of cornerSamples)if(!minS||s.speedKmh<minS.speedKmh)minS=s;
   const limCount=samples.filter(s=>s.braking||s.grip>=.8).length;
   topVal.textContent=Math.round(topS.speedKmh)+' km/h';
-  minVal.textContent=Math.round(minS.speedKmh)+' km/h';
+  minVal.textContent=minS?Math.round(minS.speedKmh)+' km/h':'—';
   limVal.textContent=Math.round(limCount/samples.length*100)+'%';
   if(hoveredSample){
    const tag=hoveredSample.braking?'BRK':hoveredSample.grip>=.98?'SLIP':hoveredSample.grip>=.8?'EDGE':'GRIP';
    readout.textContent='s '+Math.round(hoveredSample.sMod)+' m · '+Math.round(hoveredSample.speedKmh)+' km/h · '+tag+' '+Math.round(hoveredSample.grip*100)+'%';
-  }else{
+  }else if(minS){
    readout.textContent='弯心 s '+Math.round(minS.sMod)+' m ('+Math.round(minS.speedKmh)+' km/h) · 极速 s '+Math.round(topS.sMod)+' m';
+  }else{
+   readout.textContent='极速 s '+Math.round(topS.sMod)+' m ('+Math.round(topS.speedKmh)+' km/h)';
   }
   const tc=cvs.getContext('2d');
   if(!tc)return;
@@ -536,7 +553,7 @@ function buildPaceTraceView(bestLapNumber){
    if(!Number.isFinite(q[0])||!Number.isFinite(q[1]))return;
    tc.fillStyle=col;tc.beginPath();tc.arc(q[0],q[1],3.8,0,TAU);tc.fill();
   };
-  markPin(minS,'#ffd479');
+  if(minS)markPin(minS,'#ffd479');
   markPin(topS,'#8ad8f0');
   if(hoveredSample)markPin(hoveredSample,'#ffffff');
  }
