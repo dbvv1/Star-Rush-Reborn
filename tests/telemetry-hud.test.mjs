@@ -24,6 +24,8 @@ window.telemetryQA = {
   get ghostPose() { return ghostPose; }, set ghostPose(v) { ghostPose = v; },
   get settings() { return settings; },
   get radar() { return lastMinimapRadar; },
+  get gg() { return {latG, longG, peakLatG, peakBrakeG, peakG, trailLength: ggLength}; },
+  get suspension() { return chassisSusp; },
   get traceSamples() { return lapTraceSamples; },
   minimap: () => minimap(),
 };`;
@@ -55,7 +57,7 @@ export const createIslandThreeBackend=createThreeBackend;`,
   return code;
 }
 
-function stubCanvas2D(win) {
+function stubCanvas2D(win, withWebGL2) {
   const ctx2d = {
     canvas: null,
     save() {}, restore() {}, scale() {}, translate() {}, rotate() {}, setTransform() {},
@@ -68,7 +70,7 @@ function stubCanvas2D(win) {
   };
   win.HTMLCanvasElement.prototype.getContext = function getContext(type) {
     if (type === '2d') return {...ctx2d, canvas: this};
-    if (type === 'webgl2') return this.__allowWebGL2 ? {} : null;
+    if (type === 'webgl2' && withWebGL2) return this.__gl ??= {isContextLost: () => false, finish() {}, getParameter: () => '', getExtension: () => null};
     return null;
   };
 }
@@ -76,10 +78,9 @@ function stubCanvas2D(win) {
 async function bootClient(model, url = 'http://localhost:8787/road', seedStorage = {}, withCaptureStub = false) {
   const win = new Window({url, width: 1280, height: 720});
   win.document.write(shellHtml);
-  stubCanvas2D(win);
+  stubCanvas2D(win, withCaptureStub);
   if (withCaptureStub) {
-    const sceneCanvas = win.document.getElementById('scene');
-    if (sceneCanvas) sceneCanvas.__allowWebGL2 = true;
+    win.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,AA==';
   }
   for (const [k, v] of Object.entries(seedStorage)) {
     win.localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
@@ -162,8 +163,77 @@ test('road telemetry HUD updates throttle, brake, steering and GRIP -> EDGE -> S
   try {
     const tel = winCap.document.getElementById('roadTelemetry');
     assert.equal(tel.hidden, true, '#roadTelemetry stays hidden during deterministic captureRuntime.active');
+    const canvas = tel.querySelector('#ggDiagram');
+    canvas.getContext = () => assert.fail('capture must skip G-G rendering');
+    assert.ok(winCap.telemetryQA, winCap.__shot?.error);
+    const deadline = Date.now() + 20000;
+    while (!winCap.__shot?.ready && !winCap.__shot?.error && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(winCap.__shot?.ready, true, winCap.__shot?.error);
+    winCap.telemetryQA.updateHUD(.05);
+    assert.equal(canvas.closest('[hidden]'), tel);
+    assert.equal(winCap.telemetryQA.gg.trailLength, 0);
   } finally {
     await winCap.happyDOM.close();
+  }
+});
+
+test('road G-G vector, fading trail and race peaks follow signed body acceleration and reset on restart', async () => {
+  const win = await bootClient('road');
+  try {
+    const qa = win.telemetryQA, doc = win.document;
+    const canvas = doc.querySelector('#roadTelemetry .gg-row #ggDiagram');
+    const ctx = canvas.getContext('2d'), arcs = [], dots = [], lines = [];
+    ctx.arc = (x, y, r) => arcs.push([x, y, r]);
+    ctx.fillRect = (x, y) => dots.push([x, y, ctx.globalAlpha]);
+    ctx.lineTo = (x, y) => lines.push([x, y]);
+    canvas.getContext = () => ctx;
+    qa.start(false);
+    const gravity = 9.80665;
+    Object.assign(qa.suspension, {ay: -1.14 * gravity, ax: -.92 * gravity});
+    qa.updateHUD(.05);
+    assert.equal(qa.gg.trailLength, 0);
+    qa.state = 'running';
+    qa.updateHUD(.05);
+    assert.ok(qa.gg.latG < 0 && qa.gg.latG > -1.14);
+    for (let i = 0; i < 36; i++) qa.updateHUD(.05);
+    dots.length = arcs.length = lines.length = 0;
+    qa.updateHUD(.05);
+    assert.equal(qa.gg.trailLength, 28);
+    assert.equal(dots.length, 28);
+    assert.ok(dots.every((p, i) => !i || p[2] > dots[i-1][2]));
+    const scale = 30 / 2.2;
+    assert.deepEqual(arcs.slice(0, 3), [.5, 1, 1.5].map(g => [34, 34, g * scale]));
+    const tip = [34 + qa.gg.latG * scale, 34 - qa.gg.longG * scale];
+    assert.deepEqual(lines.at(-1), tip);
+    assert.deepEqual(arcs.at(-1).slice(0, 2), tip);
+    assert.equal(doc.getElementById('ggValue').textContent, '1.46 G');
+    assert.equal(doc.getElementById('ggPeakLive').textContent, 'MAX 1.46');
+    Object.assign(qa.suspension, {ay: 0, ax: 0});
+    Object.assign(qa.player, {roadAy: .6 * gravity, roadAx: -3 * gravity});
+    qa.updateHUD(.5);
+    assert.ok(Math.abs(qa.gg.latG - .6) < .002);
+    assert.ok(qa.gg.longG < -2.19 && qa.gg.longG >= -2.2, 'canvas display vector clamps to -2.2G');
+    assert.equal(qa.gg.peakBrakeG.toFixed(2), '3.00', 'unclamped braking peak preserves true 3.00 G measurement');
+    Object.assign(qa.player, {roadAy: 0, roadAx: 0, speed: gravity, turnRate: -.4});
+    qa.updateHUD(.5);
+    assert.ok(Math.abs(qa.gg.latG + .4) < .002);
+    qa.state = 'paused';
+    Object.assign(qa.suspension, {ay: -50, ax: -50});
+    qa.updateHUD(.5);
+    assert.equal(qa.gg.peakLatG.toFixed(2), '1.14');
+    assert.equal(qa.gg.peakBrakeG.toFixed(2), '3.00');
+    qa.state = 'running'; qa.splits = [10, 20, 30]; qa.elapsed = 33;
+    qa.player.s = qa.raceDistance(); qa.finish();
+    assert.equal(doc.querySelector('.sector-summary #peakLatGValue').textContent, '1.14 G');
+    assert.equal(doc.querySelector('.sector-summary #peakBrakeGValue').textContent, '3.00 G');
+    qa.start(false);
+    assert.ok(Object.values(qa.gg).every(v => v === 0));
+    assert.equal(doc.getElementById('ggValue').textContent, '0.00 G');
+    assert.equal(doc.getElementById('ggPeakLive').textContent, 'MAX 0.00');
+  } finally {
+    await win.happyDOM.close();
   }
 });
 

@@ -131,6 +131,9 @@ if(roadDriving){
 }
 const roadTelemetryEl=$('roadTelemetry'),steerTickEl=$('steerTick'),gripBadgeEl=$('gripBadge'),thrBarEl=$('thrBar'),brkBarEl=$('brkBar'),sectorBreakdownEl=$('sectorBreakdown');
 let telemetryThr=0,telemetryBrk=0,telemetrySteer=0,telemetryGrip=0,spatialGhostCursor=0,preRaceGhostSnapshot=null;
+const ggCanvas=$('ggDiagram'),ggValue=$('ggValue'),ggPeakLive=$('ggPeakLive');
+const ggTrail=Array.from({length:28},()=>({lat:0,long:0}));
+let ggHead=0,ggLength=0,latG=0,longG=0,peakG=0,peakLatG=0,peakBrakeG=0;
 let lapTraceSamples=[],traceSampleClock=0,lastMinimapRadar={sectorGates:0,ghostVisible:false,ghostPoint:null};
 function syncRoadTelemetryVisibility(){
  if(!roadTelemetryEl)return;
@@ -138,6 +141,7 @@ function syncRoadTelemetryVisibility(){
 }
 function resetTelemetryState(){
  telemetryThr=0;telemetryBrk=0;telemetrySteer=0;telemetryGrip=0;
+ ggHead=ggLength=latG=longG=peakG=peakLatG=peakBrakeG=0;
  syncRoadTelemetryVisibility();
  if(roadTelemetryEl&&!roadTelemetryEl.hidden){
   thrBarEl.style.width='0.0%';
@@ -147,6 +151,7 @@ function resetTelemetryState(){
   gripBadgeEl.textContent='GRIP';
   gripBadgeEl.dataset.grip='grip';
   gripBadgeEl.dataset.usage='0%';
+  drawGGDiagram('grip');
  }
 }
 function resolveActiveGamepad(){
@@ -187,6 +192,45 @@ function computeRoadGripUsage(rawThr,rawBrk){
  const longAcc=powerTiresCandidate&&Number.isFinite(player.roadAx)?Math.max(Math.abs(player.roadAx),driveAcc,brakeAcc):Math.max(driveAcc,brakeAcc);
  return Math.hypot(latUsage,longAcc/gripAcc);
 }
+function sampleGGForces(alpha){
+ const susp=typeof chassisSusp==='undefined'?null:chassisSusp;
+ const ay=susp?.ay||player.roadAy||(player.speed||0)*(player.turnRate||player.spin||0);
+ const ax=susp?.ax||player.roadAx||0;
+ const rawLat=Number.isFinite(ay)?ay/9.80665:0,rawLong=Number.isFinite(ax)?ax/9.80665:0;
+ const lateral=clamp(rawLat,-2.2,2.2),longitudinal=clamp(rawLong,-2.2,2.2);
+ latG=mix(latG,lateral,alpha);longG=mix(longG,longitudinal,alpha);
+ peakLatG=Math.max(peakLatG,Math.abs(rawLat));
+ peakBrakeG=Math.max(peakBrakeG,-rawLong);
+ peakG=Math.max(peakG,Math.hypot(rawLat,rawLong));
+ ggTrail[ggHead].lat=latG;ggTrail[ggHead].long=longG;
+ ggHead=(ggHead+1)%ggTrail.length;ggLength=Math.min(ggLength+1,ggTrail.length);
+}
+function drawGGDiagram(gripState){
+ ggValue.textContent=Math.hypot(latG,longG).toFixed(2)+' G';
+ ggPeakLive.textContent='MAX '+peakG.toFixed(2);
+ const ctx=ggCanvas.getContext('2d');
+ if(!ctx)return;
+ const center=ggCanvas.width/2,scale=(center-4)/2.2;
+ const x=center+latG*scale,y=center-longG*scale;
+ ctx.clearRect(0,0,ggCanvas.width,ggCanvas.height);ctx.save();
+ ctx.strokeStyle='#8594ad';ctx.lineWidth=.75;
+ for(const g of [.5,1,1.5]){
+  ctx.beginPath();ctx.arc(center,center,g*scale,0,Math.PI*2);ctx.stroke();
+ }
+ ctx.beginPath();ctx.moveTo(3,center);ctx.lineTo(2*center-3,center);
+ ctx.moveTo(center,3);ctx.lineTo(center,2*center-3);ctx.stroke();
+ const color=gripState==='slip'?'#ff6b86':gripState==='edge'?'#ffd479':'#7ce5c8';
+ ctx.fillStyle=color;ctx.strokeStyle=color;
+ for(let i=0;i<ggLength;i++){
+  const p=ggTrail[(ggHead-ggLength+i+ggTrail.length)%ggTrail.length];
+  ctx.globalAlpha=.65*(i+1)/ggLength;
+  ctx.fillRect(center+p.lat*scale-1,center-p.long*scale-1,2,2);
+ }
+ ctx.globalAlpha=1;ctx.lineWidth=1.5;
+ ctx.beginPath();ctx.moveTo(center,center);ctx.lineTo(x,y);ctx.stroke();
+ ctx.shadowColor=color;ctx.shadowBlur=4;
+ ctx.beginPath();ctx.arc(x,y,2.5,0,Math.PI*2);ctx.fill();ctx.restore();
+}
 function syncRoadTelemetry(dt){
  syncRoadTelemetryVisibility();
  if(!roadTelemetryEl||roadTelemetryEl.hidden)return;
@@ -204,6 +248,8 @@ function syncRoadTelemetry(dt){
  steerTickEl.style.left=(50+telemetrySteer*44).toFixed(1)+'%';
  steerTickEl.dataset.dir=Math.abs(telemetrySteer)<.04?'center':telemetrySteer>0?'right':'left';
  const gripState=telemetryGrip>=.98?'slip':telemetryGrip>=.8?'edge':'grip';
+ if(state==='running')sampleGGForces(gripAlpha);
+ drawGGDiagram(gripState);
  const gripLabel=gripState==='slip'?'SLIP':gripState==='edge'?'EDGE':'GRIP';
  if(gripBadgeEl.textContent!==gripLabel)gripBadgeEl.textContent=gripLabel;
  if(gripBadgeEl.dataset.grip!==gripState)gripBadgeEl.dataset.grip=gripState;
@@ -356,6 +402,13 @@ function renderSectorBreakdown(){
  consVal.textContent=consistency!==null?'±'+consistency.toFixed(2)+' s':'—';
  consStat.appendChild(consVal);
  summary.append(bestStat,consStat);
+ if(roadTelemetryEl&&!roadTelemetryEl.hidden){
+  for(const [label,id,value] of [['PEAK LAT','peakLatGValue',peakLatG],['PEAK BRK','peakBrakeGValue',peakBrakeG]]){
+   const stat=document.createElement('span'),reading=document.createElement('b');
+   stat.textContent=label;reading.id=id;reading.textContent=value.toFixed(2)+' G';
+   stat.appendChild(reading);summary.appendChild(stat);
+  }
+ }
  head.append(title,summary);
  const table=document.createElement('table');table.className='sector-table';table.setAttribute('aria-label','单圈三段配速分析');
  const thead=document.createElement('thead'),hRow=document.createElement('tr');

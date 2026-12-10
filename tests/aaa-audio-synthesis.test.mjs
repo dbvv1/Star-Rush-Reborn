@@ -81,7 +81,7 @@ function createAudioHarness({withStereoPanner = true, withWaveShaper = true} = {
         started: false,
         connect(dest) { connections.push([this, dest]); return dest; },
         start() { this.started = true; },
-        stop() { this.stopped = true; },
+        stop(t) { this.stopped = true; this.stopTime = t; },
       };
     }
     createBuffer(_channels, length) {
@@ -100,7 +100,7 @@ function createAudioHarness({withStereoPanner = true, withWaveShaper = true} = {
         connect(dest) { connections.push([this, dest]); return dest; },
         disconnect() {},
         start() { this.started = true; },
-        stop() { this.stopped = true; },
+        stop(t) { this.stopped = true; this.stopTime = t; },
       };
     }
   }
@@ -178,6 +178,88 @@ function createAudioHarness({withStereoPanner = true, withWaveShaper = true} = {
 
   return {scope, audio: a, step, connections};
 }
+
+test('cabin and shear gains follow speed squared, shear responds to slip, both cut immediately', () => {
+  const {audio, step} = createAudioHarness();
+  const cabin = audio.wind.gain.gain, shear = audio.windShear.gain.gain;
+  assert.equal(audio.wind.filter.type, 'lowpass');
+  assert.equal(audio.windShear.filter.type, 'bandpass');
+  assert.equal(audio.windShear.filter.Q.value, 2.6);
+  step(.02, {player: {speed: 10}});
+  assert.equal(shear.value, 0);
+  step(.02, {player: {speed: 29}});
+  const lowCabin = cabin.value, lowShear = shear.value;
+  assert.ok(lowCabin > 0 && lowShear > 0);
+  step(.02, {player: {speed: 58}});
+  assert.equal(cabin.value, .12);
+  assert.equal(cabin.value, 4 * lowCabin);
+  assert.equal(shear.value, 4 * lowShear);
+  assert.equal(audio.windShear.filter.frequency.target, 850 + 58 * 36);
+  for (const slip of [-.2, .8]) {
+    step(.02, {player: {yaw: slip}});
+    assert.equal(shear.value, 4 * lowShear * (1 + Math.min(1.2, Math.abs(slip) * 3.5)));
+    assert.equal(audio.windShearLevel, shear.value);
+  }
+  for (const gate of [{state: 'paused'}, {sound: false}, {sfxVolume: 0}, {state: 'finished'}]) {
+    step(.02, {state: 'running', sound: true, sfxVolume: .8});
+    assert.ok(cabin.value > 0 && shear.value > 0);
+    const ramps = [cabin.history.length, shear.history.length];
+    step(.02, gate);
+    assert.deepEqual([cabin.value, shear.value, audio.windShearLevel], [0, 0, 0]);
+    assert.deepEqual([cabin.history.length, shear.history.length], ramps);
+  }
+});
+
+test('compression and landing trigger short damped thuds with a shared 150 ms cooldown', () => {
+  const {audio, step, scope, connections} = createAudioHarness();
+  const susp = scope.chassisSusp = {heave: -.021, heaveVel: -.1};
+  step(.01);
+  susp.heave = -.022; susp.heaveVel = -.075;
+  step(.01);
+  assert.equal(audio.bumpStopCount, 0);
+  susp.heaveVel = -.08;
+  const before = connections.length;
+  step(.01);
+  assert.equal(audio.bumpStopCount, 1);
+  const t = audio.ctx.currentTime;
+  const [[tone, body], , [noise, filter], [, thump]] = connections.slice(before);
+  assert.equal(tone.type, 'triangle');
+  assert.deepEqual([tone.frequency.target, tone.frequency.at], [40, t + .11]);
+  assert.equal(body.gain.at, t + .11);
+  assert.equal(filter.type, 'lowpass');
+  assert.equal(filter.frequency.value, 210);
+  assert.equal(thump.gain.at, t + .09);
+  assert.deepEqual([tone.stopTime, noise.stopTime], [t + .14, t + .14]);
+  step(.06, {player: {jump: .09}});
+  step(.08, {player: {jump: .01}});
+  assert.equal(audio.bumpStopCount, 1);
+  step(.01, {player: {jump: .09}});
+  step(.01, {player: {jump: .01}});
+  assert.equal(audio.bumpStopCount, 2);
+  step(.2);
+  assert.equal(audio.bumpStopCount, 2, 'held compression is a single impact');
+  // Gradual multi-frame descent from >0.06 through intermediate airborne frames to touchdown must still fire once
+  for (const jump of [.10, .05, .02, 0]) step(.02, {player: {jump}});
+  assert.equal(audio.bumpStopCount, 3, 'gradual multi-frame landing triggers bump-stop thud');
+});
+
+test('inaudible compression and landing edges are consumed even while the context is suspended', () => {
+  for (const gate of [{state: 'paused'}, {sound: false}, {sfxVolume: 0}, {state: 'countdown'}, {suspended: true}]) {
+    const {audio, step, scope} = createAudioHarness();
+    step(.02, {player: {jump: .1}});
+    scope.chassisSusp = {heave: -.03, heaveVel: -.1};
+    if (gate.suspended) audio.ctx.state = 'suspended';
+    step(.02, {...gate, player: {jump: 0}});
+    audio.ctx.state = 'running';
+    step(.2, {sound: true, state: 'running', sfxVolume: .8});
+    assert.equal(audio.bumpStopCount, 0);
+    scope.chassisSusp.heave = 0;
+    step(.01);
+    scope.chassisSusp.heave = -.03;
+    step(.01);
+    assert.equal(audio.bumpStopCount, 1);
+  }
+});
 
 test('6-speed virtual gearbox: monotonic in-gear RPM, 75ms upshift unload, 95ms rev-match blip > steady RPM, and overrun burble', () => {
   const {audio, step, scope} = createAudioHarness();

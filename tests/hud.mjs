@@ -152,7 +152,7 @@ test('compact HUD keeps functional groups in independent flow regions with uniqu
  const compact=shell.slice(shell.indexOf('@media(max-height:500px) and (pointer:fine)'));
  // Guard against passing a compact screen by deleting functionality.
  const hiddenSelectors=[...compact.matchAll(/([^{}]+)\{[^{}]*(?:display:none|visibility:hidden)[^{}]*\}/g)].map(match=>match[1].trim());
- assert.deepEqual(hiddenSelectors,['.driving-hud .brand','.driving-hud .guide','.driving-hud .toast','#game.road-driving .brand']);
+ assert.deepEqual(hiddenSelectors,['.driving-hud .brand','.driving-hud .guide','.driving-hud .toast','#game.road-driving .brand','.gg-row']);
  window.happyDOM.abort();
 });
 
@@ -172,7 +172,8 @@ test('compact road separates route, clock, speed and touch regions without remov
  assert.match(rule('#game.road-driving .touch'),/bottom:12px/);
  assert.match(compact,/#game\.road-driving \.driving-hud\{bottom:70px/);
  assert.match(compact,/#game\.road-driving \.right-hud \.coach\{position:fixed;left:110px;right:110px;bottom:12px/);
- assert.deepEqual([...compact.matchAll(/([^{}]+)\{[^{}]*(?:display:none|visibility:hidden)[^{}]*\}/g)].map(m=>m[1].trim()),['#game.road-driving .brand']);
+ assert.deepEqual([...compact.matchAll(/([^{}]+)\{[^{}]*(?:display:none|visibility:hidden)[^{}]*\}/g)].map(m=>m[1].trim()),['#game.road-driving .brand','.gg-row']);
+ assert.match(compact,/@media\(max-height:500px\)\{\.gg-row\{display:none\}\}/);
 });
 
 test('driving school teaches brake keys and the low-speed reverse boundary',()=>{

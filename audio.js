@@ -64,6 +64,8 @@ function audioInit(){if(audio)return;try{
  const noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),data=noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
  function noiseLayer(type,freq){const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();source.buffer=noise;source.loop=true;filter.type=type;filter.frequency.value=freq;gain.gain.value=0;source.connect(filter);filter.connect(gain);gain.connect(master);source.start();return {source,filter,gain}}
  const wind=noiseLayer('lowpass',1100),tire=noiseLayer('bandpass',1800),tireEdge=noiseLayer('bandpass',460),turbo=noiseLayer('highpass',2200);
+ const windShear=noiseLayer('bandpass',850);
+ windShear.filter.Q.value=2.6;
  tire.filter.Q.value=3.5;tireEdge.filter.Q.value=2.4;
  const kerbOsc=ctx.createOscillator(),kerbOscGain=ctx.createGain(),kerbSource=ctx.createBufferSource(),kerbNoiseGain=ctx.createGain(),kerbFilter=ctx.createBiquadFilter(),kerbGain=ctx.createGain();
  kerbOsc.type='sawtooth';kerbOsc.frequency.value=95;kerbOscGain.gain.value=.65;kerbSource.buffer=noise;kerbSource.loop=true;kerbNoiseGain.gain.value=.55;
@@ -79,7 +81,8 @@ function audioInit(){if(audio)return;try{
  if(rivalPanner){if(rivalPanner.pan)rivalPanner.pan.value=0;rivalGain.connect(rivalPanner);rivalPanner.connect(master);}else rivalGain.connect(master);
  rivalOsc1.start();rivalOsc2.start();
  const rival={osc1:rivalOsc1,osc2:rivalOsc2,harmGain:rivalHarmGain,filter:rivalFilter,gain:rivalGain,panner:rivalPanner,pan:0,doppler:1,distance:Infinity,gear:0,active:false};
- audio={ctx,master,engine1,engine2,engine3,gearWhine,harmGain,whineGain,sub,engineGain,engineFilter,synthGain,subGain,noise,wind,tire,tireEdge,kerb,rival,turbo,oldSpeed:0,oldBoost:false,gear:0,rpm:50,steadyRpm:50,load:0,upshiftTimer:0,blipTimer:0,overrun:0,burble:0,gripEdge:0,slipScrub:0,lastTime:null};
+ audio={ctx,master,engine1,engine2,engine3,gearWhine,harmGain,whineGain,sub,engineGain,engineFilter,synthGain,subGain,noise,wind,windShear,tire,tireEdge,kerb,rival,turbo,oldSpeed:0,oldBoost:false,gear:0,rpm:50,steadyRpm:50,load:0,upshiftTimer:0,blipTimer:0,overrun:0,burble:0,gripEdge:0,slipScrub:0,lastTime:null,
+  windShearLevel:0,bumpStopCount:0,bumpStopCooldown:0,compressed:false,oldJump:0,airbornePeak:0};
  if(typeof drivingAudioConfig!=='undefined'&&drivingAudioConfig.profile==='sample-v1'){audio.driving=createDrivingAudioProfile(ctx,master,engineFilter,drivingAudioConfig.urls);void audio.driving.load();}
  if(Object.keys(railImpactUrls).length){audio.rail=createRailImpactPlayer(ctx,master,railImpactUrls);void audio.rail.load();}
  if(typeof roadDriving!=='undefined'&&roadDriving&&isRoadEntry()&&typeof coastAmbienceConfig!=='undefined'&&coastAmbienceConfig.profile==='coast-v1')audio.coast=createCoastAmbience(ctx,master,coastAmbienceConfig);
@@ -88,6 +91,22 @@ function tone(freq=620,duration=.10){if(!sound||!audio||audio.ctx.state!=='runni
 // One-shot game feedback is dropped while audio is interrupted, never queued for resume.
 // Persistent engine/music layers keep their separate lifecycle.
 function impactSound(kind,speed){if(!sound||!audio||audio.ctx.state!=='running')return;if(kind==='rail'&&audio.rail?.play(speed))return;const {ctx,master,noise}=audio,src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),g=ctx.createGain(),t=ctx.currentTime;src.buffer=noise;filter.type='bandpass';filter.frequency.value=kind==='rail'?1400:kind==='cone'?450:700;filter.Q.value=kind==='rail'?1.5:.6;g.gain.setValueAtTime(Math.min(.3,.035+speed*.018),t);g.gain.exponentialRampToValueAtTime(.001,t+.16);src.connect(filter);filter.connect(g);g.connect(master);src.start();src.stop(t+.20);if(kind==='rail'){const o=ctx.createOscillator(),gain=ctx.createGain();o.type='triangle';o.frequency.setValueAtTime(330,t);o.frequency.exponentialRampToValueAtTime(140,t+.15);gain.gain.setValueAtTime(.07,t);gain.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(gain);gain.connect(master);o.start();o.stop(t+.21)}}
+function bumpStopSound(intensity){
+ const {ctx,master,noise}=audio,t=ctx.currentTime;
+ const tone=ctx.createOscillator(),body=ctx.createGain();
+ tone.type='triangle';
+ tone.frequency.setValueAtTime(96,t);
+ tone.frequency.exponentialRampToValueAtTime(40,t+.11);
+ body.gain.setValueAtTime(.16*intensity,t);
+ body.gain.exponentialRampToValueAtTime(.0001,t+.11);
+ tone.connect(body);body.connect(master);
+ const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),thump=ctx.createGain();
+ source.buffer=noise;filter.type='lowpass';filter.frequency.value=210;
+ thump.gain.setValueAtTime(.2*intensity,t);
+ thump.gain.exponentialRampToValueAtTime(.0001,t+.09);
+ source.connect(filter);filter.connect(thump);thump.connect(master);
+ tone.start(t);source.start(t);tone.stop(t+.14);source.stop(t+.14);
+}
 function updateAudio(){if(!audio)return;const a=audio,t=a.ctx.currentTime||0,rawDt=a.lastTime===null?1/60:t-a.lastTime,dt=rawDt>0?Math.min(.1,rawDt):1/120;a.lastTime=t;
  const running=state==='running',audible=running&&sound&&musicSettings.sfxVolume>0,speed=Math.max(0,player.speed||0),gas=!!input.gas,braking=!!input.brake&&speed>5;
  const wrapA=typeof wrapAngle==='function'?wrapAngle:x=>Math.atan2(Math.sin(x),Math.cos(x)),gt=typeof gameTime==='number'?gameTime:t;
@@ -124,8 +143,27 @@ function updateAudio(){if(!audio)return;const a=audio,t=a.ctx.currentTime||0,raw
  setParamTarget(a.engine2.detune,7+a.load*8+blipEnv*6,t,.06);
  if(a.engine3){a.engine3.frequency.setTargetAtTime(oscRpm*2,t,.04);a.harmGain.gain.setTargetAtTime((.08+a.load*.34+blipEnv*.24)*(1-.5*cutEnv),t,.05);}
  if(a.gearWhine){a.gearWhine.frequency.setTargetAtTime(85+speed*14+rpm*1.8,t,.05);a.whineGain.gain.setTargetAtTime(running?Math.min(.085,speed*.0015)*(.45+.55*a.load)*(1-.6*cutEnv):0,t,.06);}
- a.wind.gain.gain.setTargetAtTime(running?Math.pow(speed/65,2)*.12:0,t,.15);a.wind.filter.frequency.setTargetAtTime(700+speed*25,t,.12);
  const slip=Math.abs(wrapA((player.yaw||0)-(player.velocityYaw||0))),grounded=(player.jump||0)<.1;
+ const windLoad=(speed/58)**2;
+ a.windShearLevel=audible&&speed>10?windLoad*.045*(1+Math.min(1.2,slip*3.5)):0;
+ if(audible)a.wind.gain.gain.setTargetAtTime(windLoad*.12,t,.15);
+ else a.wind.gain.gain.setValueAtTime(0,t);
+ if(a.windShearLevel)a.windShear.gain.gain.setTargetAtTime(a.windShearLevel,t,.09);
+ else a.windShear.gain.gain.setValueAtTime(0,t);
+ a.wind.filter.frequency.setTargetAtTime(700+speed*25,t,.12);
+ a.windShear.filter.frequency.setTargetAtTime(850+speed*36,t,.09);
+ const susp=typeof chassisSusp==='undefined'?null:chassisSusp,jump=player.jump||0;
+ const compressed=susp?.heave<=-.022&&susp.heaveVel<-.075;
+ if(jump>.01)a.airbornePeak=Math.max(a.airbornePeak||0,jump);
+ const landing=jump<=.01&&(a.airbornePeak||0)>.06;
+ const landingHeight=landing?a.airbornePeak:0;
+ if(jump<=.01)a.airbornePeak=0;
+ a.bumpStopCooldown=Math.max(0,a.bumpStopCooldown-Math.max(0,rawDt));
+ if(audible&&a.ctx.state==='running'&&a.bumpStopCooldown===0&&(landing||(compressed&&!a.compressed))){
+  bumpStopSound(Math.min(1,.35+Math.max(compressed?-susp.heaveVel:0,landingHeight)*2));
+  a.bumpStopCount++;a.bumpStopCooldown=.15;
+ }
+ a.compressed=compressed;a.oldJump=jump;
  const latLoad=Math.max(0,(Math.abs(player.roadAy||0)-4.8)/5.7);
  const gripEdge=grounded&&speed>3.5?Math.min(1,Math.max(0,(slip-.022)/.062)*Math.min(1,speed/10)+(braking?.45:0)+latLoad*.55):0;
  const slipScrub=grounded&&speed>3.5?Math.min(1,(player.drifting?Math.min(1,slip*2.1):Math.max(0,slip-.084)*3.1)+(braking?.42*Math.min(1,speed/18):0)):0;
