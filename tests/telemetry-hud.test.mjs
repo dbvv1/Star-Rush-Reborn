@@ -25,6 +25,7 @@ window.telemetryQA = {
   get settings() { return settings; },
   get radar() { return lastMinimapRadar; },
   get gg() { return {latG, longG, peakLatG, peakBrakeG, peakG, trailLength: ggLength}; },
+  get gear() { return {label: gearBadgeEl?.textContent, gear: telemetryGear, rpmRatio: telemetryRpmRatio}; },
   get suspension() { return chassisSusp; },
   get traceSamples() { return lapTraceSamples; },
   minimap: () => minimap(),
@@ -153,7 +154,11 @@ test('road telemetry HUD updates throttle, brake, steering and GRIP -> EDGE -> S
     assert.equal(tel.hidden, true, '#roadTelemetry remains hidden on /legacy');
     winLegacy.telemetryQA.start(false);
     winLegacy.telemetryQA.state = 'running';
+    winLegacy.telemetryQA.player.roadU = 50;
     winLegacy.telemetryQA.updateHUD(0.05);
+    assert.equal(winLegacy.telemetryQA.gear.rpmRatio, 0);
+    assert.equal(tel.querySelector('#gearBadge').dataset.redline, undefined);
+    assert.equal(tel.querySelector('#rpmStrip').dataset.lit, '0');
     assert.equal(tel.hidden, true);
   } finally {
     await winLegacy.happyDOM.close();
@@ -171,11 +176,97 @@ test('road telemetry HUD updates throttle, brake, steering and GRIP -> EDGE -> S
       await new Promise(resolve => setTimeout(resolve, 5));
     }
     assert.equal(winCap.__shot?.ready, true, winCap.__shot?.error);
+    const rpmRow = tel.querySelector('.rpm-row');
+    const observer = new winCap.MutationObserver(() => {});
+    observer.observe(rpmRow, {attributes: true, childList: true, subtree: true});
     winCap.telemetryQA.updateHUD(.05);
+    assert.equal(observer.takeRecords().length, 0);
+    observer.disconnect();
+    assert.equal(winCap.telemetryQA.gear.rpmRatio, 0);
+    assert.equal(tel.querySelector('#gearBadge').dataset.redline, undefined);
     assert.equal(canvas.closest('[hidden]'), tel);
     assert.equal(winCap.telemetryQA.gg.trailLength, 0);
   } finally {
     await winCap.happyDOM.close();
+  }
+});
+
+test('road gearbox follows six forward gears, shift hysteresis, reverse, redline and restart', async () => {
+  const win = await bootClient('road');
+  try {
+    const qa = win.telemetryQA, doc = win.document;
+    const badge = doc.querySelector('#gearBadge'), strip = doc.querySelector('#rpmStrip');
+    function check(label, rpm) {
+      const ratio = (rpm - 50) / 162;
+      const lit = Math.round(ratio * 8), redline = String(ratio >= .88);
+      assert.equal(qa.gear.label, label);
+      assert.equal(qa.gear.gear, label === 'N' || label === 'R' ? 0 : Number(label) - 1);
+      assert.ok(Math.abs(qa.gear.rpmRatio - ratio) < 1e-8);
+      assert.equal(badge.dataset.gear, label);
+      assert.equal(badge.dataset.redline, redline);
+      assert.equal(strip.dataset.redline, redline);
+      assert.equal(strip.dataset.lit, String(lit));
+      assert.equal(strip.getAttribute('aria-valuenow'), String(Math.round(ratio * 100)));
+      assert.equal(strip.children.length, 8);
+      Array.from(strip.children).forEach((led, i) => assert.equal(led.classList.contains('on'), i < lit));
+    }
+    qa.start(false);
+    check('N', 50);
+    qa.state = 'running';
+    qa.input.gas = true;
+    for (const [u, label, rpm] of [[0,'1',62],[7.5,'2',123.5],[7,'2',118.6],
+      [13.5,'3',143.15],[20,'4',155],[27,'5',163.4],[34.5,'6',165.575],
+      [42,'6',190.7],[43,'6',194.05],[50,'6',212]]) {
+      qa.player.roadU = u;
+      qa.updateHUD(.05);
+      check(label, rpm);
+    }
+    qa.player.roadU = NaN;
+    qa.player.speed = 50;
+    qa.updateHUD(.05);
+    check('6', 212);
+    qa.player.roadU = -1.6;
+    qa.input.gas = false;
+    qa.input.brake = true;
+    qa.updateHUD(.05);
+    check('R', 80.32);
+    delete qa.player.roadU;
+    qa.player.yaw = 0.5;
+    qa.player.vS = -1.6 * Math.cos(0.5);
+    qa.player.vL = -1.6 * Math.sin(0.5);
+    qa.player.speed = 1.6;
+    qa.updateHUD(.05);
+    check('R', 80.32);
+    qa.start(false);
+    check('N', 50);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test('compact G-G skips context acquisition while retaining live readings and race peaks', async () => {
+  const win = await bootClient('road');
+  try {
+    const qa = win.telemetryQA, doc = win.document;
+    const canvas = doc.querySelector('#ggDiagram');
+    const ctx = canvas.getContext('2d');
+    let draws = 0;
+    canvas.getContext = () => { draws++; return ctx; };
+    win.innerHeight = 500;
+    qa.start(false);
+    qa.state = 'running';
+    Object.assign(qa.suspension, {ay: 9.80665, ax: -2 * 9.80665});
+    qa.updateHUD(.5);
+    assert.equal(draws, 0);
+    assert.equal(qa.gg.peakLatG, 1);
+    assert.equal(qa.gg.peakBrakeG, 2);
+    assert.equal(doc.querySelector('#ggPeakLive').textContent, 'MAX 2.24');
+    assert.equal(doc.querySelector('#ggValue').textContent, '2.23 G');
+    win.innerHeight = 501;
+    qa.updateHUD(.05);
+    assert.equal(draws, 1);
+  } finally {
+    await win.happyDOM.close();
   }
 });
 
@@ -226,6 +317,8 @@ test('road G-G vector, fading trail and race peaks follow signed body accelerati
     assert.equal(qa.gg.peakBrakeG.toFixed(2), '3.00');
     qa.state = 'running'; qa.splits = [10, 20, 30]; qa.elapsed = 33;
     qa.player.s = qa.raceDistance(); qa.finish();
+    assert.equal(doc.querySelector('#optLapValue').textContent, qa.formatTime(30));
+    assert.equal(doc.querySelector('.sector-cell.is-session-best'), null);
     assert.equal(doc.querySelector('.sector-summary #peakLatGValue').textContent, '1.14 G');
     assert.equal(doc.querySelector('.sector-summary #peakBrakeGValue').textContent, '3.00 G');
     qa.start(false);
@@ -295,42 +388,27 @@ test('live spatial PB Ghost delta interpolates continuously by s during running 
 test('post-race #sectorBreakdown renders multi-lap S1/S2/S3 net times, PB badges, best lap & consistency without touching #resultGrid rows', async () => {
   const priorGhost = {
     version: 1,
-    track: 'coast-reborn',
+    track: 'sakura-reborn',
     time: 61.5,
-    // 2 laps * 3 sectors = 6 cumulative splits (or coast-reborn 1-3 laps; let's check trackInfo().laps)
     splits: [10.5, 21.0, 31.2, 41.8, 51.9, 61.5],
     laps: [31.2, 30.3],
     date: 1733700000000,
     points: [[0, 0, 0, 0, 0], [30, 900, 0, 0, 0], [61.5, 1876, 0, 0, 0]],
   };
   const win = await bootClient('road', 'http://localhost:8787/road', {
-    'star-rush-best-reborn-road-v2-coast-reborn': priorGhost,
+    'star-rush-best-reborn-road-v2-sakura-reborn': priorGhost,
   });
   try {
     const qa = win.telemetryQA;
     const doc = win.document;
     qa.event = 'race';
-    qa.chooseTrack('coast-reborn');
+    qa.chooseTrack('sakura-reborn');
     qa.start(false);
     const laps = qa.trackInfo().laps;
-    assert.ok(laps >= 1);
-
-    // Build realistic cumulative splits for all configured laps
-    // Make S1 of Lap 1 beat priorGhost (10.10 < 10.50 => PB!), S2 slower (10.80 > 10.50), S3 beat PB (9.90 < 10.20 => PB!)
-    const cum = [];
-    let acc = 0;
-    const lapNets = [
-      [10.1, 10.8, 9.9],  // Lap 1 = 30.8s
-      [10.0, 10.2, 9.8],  // Lap 2 = 30.0s (Best Lap!)
-      [10.4, 10.6, 10.2], // Lap 3 = 31.2s
-    ];
-    for (let l = 0; l < laps; l++) {
-      const segs = lapNets[l] || [10.2, 10.3, 10.1];
-      for (const s of segs) {
-        acc = Number((acc + s).toFixed(2));
-        cum.push(acc);
-      }
-    }
+    assert.equal(laps, 2);
+    // L1 = 10 + 11 + 9, L2 = 10 + 9 + 10. S1 ties, OPT = 28.
+    const cum = [10, 21, 30, 40, 49, 59];
+    const acc = cum.at(-1);
     qa.state = 'running';
     qa.splits = cum;
     qa.player.s = qa.raceDistance();
@@ -344,9 +422,34 @@ test('post-race #sectorBreakdown renders multi-lap S1/S2/S3 net times, PB badges
     assert.equal(breakdown.hidden, false, '#sectorBreakdown becomes visible on circuit completion');
     const lapRows = breakdown.querySelectorAll('.sector-lap-row');
     assert.equal(lapRows.length, laps);
+    assert.equal(doc.querySelector('#optLapValue').textContent, qa.formatTime(28) + ' (−1.00s)');
+    for (const [i, row] of Array.from(lapRows).entries()) {
+      const expected = i === 0 ? ['S1', 'S3'] : ['S1', 'S2'];
+      assert.deepEqual(Array.from(row.querySelectorAll('.is-session-best'), td => td.dataset.sector), expected);
+      assert.deepEqual(Array.from(row.querySelectorAll('[data-session-best="true"]'), td => td.dataset.sector), expected);
+    }
+    assert.ok(lapRows[0].querySelector('.is-session-best.is-pb .pb-badge'));
 
     const pbCells = breakdown.querySelectorAll('.sector-cell.is-pb');
     assert.ok(pbCells.length >= 2, `expected PB sector badges when beating prior ghost splits, got ${pbCells.length}`);
+
+    // Verify exact 0.005s IEEE-754 boundary (20 - 19.995 = 0.004999999999999005) and strict near-tie rejection
+    qa.start(false);
+    qa.state = 'running';
+    qa.splits = [5, 10, 20, 25, 29.995, 40];
+    qa.player.s = qa.raceDistance();
+    qa.elapsed = 40;
+    qa.finish();
+    assert.equal(doc.querySelector('#optLapValue').textContent, qa.formatTime(19.995) + ' (−0.01s)');
+
+    qa.start(false);
+    qa.state = 'running';
+    qa.splits = [10.00496, 20, 30, 40.01, 50, 60];
+    qa.player.s = qa.raceDistance();
+    qa.elapsed = 60;
+    qa.finish();
+    const s1Best = Array.from(doc.querySelectorAll('.sector-cell.is-session-best[data-sector="S1"]'));
+    assert.equal(s1Best.length, 1, 'genuinely slower S1 (10.00504 vs 10.00496) must not be marked session-best');
     assert.ok(doc.getElementById('bestLapValue').textContent.length > 3);
     assert.ok(doc.getElementById('consistencyValue').textContent.startsWith('±'));
 

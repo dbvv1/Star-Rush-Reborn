@@ -131,6 +131,8 @@ if(roadDriving){
 }
 const roadTelemetryEl=$('roadTelemetry'),steerTickEl=$('steerTick'),gripBadgeEl=$('gripBadge'),thrBarEl=$('thrBar'),brkBarEl=$('brkBar'),sectorBreakdownEl=$('sectorBreakdown');
 let telemetryThr=0,telemetryBrk=0,telemetrySteer=0,telemetryGrip=0,spatialGhostCursor=0,preRaceGhostSnapshot=null;
+const gearBadgeEl=$('gearBadge'),rpmStripEl=$('rpmStrip'),rpmLeds=rpmStripEl?[...rpmStripEl.querySelectorAll('i')]:[];
+let telemetryGear=0,telemetryRpmRatio=0;
 const ggCanvas=$('ggDiagram'),ggValue=$('ggValue'),ggPeakLive=$('ggPeakLive');
 const ggTrail=Array.from({length:28},()=>({lat:0,long:0}));
 let ggHead=0,ggLength=0,latG=0,longG=0,peakG=0,peakLatG=0,peakBrakeG=0;
@@ -140,10 +142,12 @@ function syncRoadTelemetryVisibility(){
  roadTelemetryEl.hidden=!(roadDriving&&!captureRuntime.active);
 }
 function resetTelemetryState(){
+ telemetryGear=0;telemetryRpmRatio=0;
  telemetryThr=0;telemetryBrk=0;telemetrySteer=0;telemetryGrip=0;
  ggHead=ggLength=latG=longG=peakG=peakLatG=peakBrakeG=0;
  syncRoadTelemetryVisibility();
  if(roadTelemetryEl&&!roadTelemetryEl.hidden){
+  renderGearAndRpm('N');
   thrBarEl.style.width='0.0%';
   brkBarEl.style.width='0.0%';
   steerTickEl.style.left='50.0%';
@@ -208,6 +212,7 @@ function sampleGGForces(alpha){
 function drawGGDiagram(gripState){
  ggValue.textContent=Math.hypot(latG,longG).toFixed(2)+' G';
  ggPeakLive.textContent='MAX '+peakG.toFixed(2);
+ if(typeof window!=='undefined'&&window.innerHeight>0&&window.innerHeight<=500)return;
  const ctx=ggCanvas.getContext('2d');
  if(!ctx)return;
  const center=ggCanvas.width/2,scale=(center-4)/2.2;
@@ -231,9 +236,48 @@ function drawGGDiagram(gripState){
  ctx.shadowColor=color;ctx.shadowBlur=4;
  ctx.beginPath();ctx.arc(x,y,2.5,0,Math.PI*2);ctx.fill();ctx.restore();
 }
+function renderGearAndRpm(gearLabel){
+ if(!gearBadgeEl||!rpmStripEl)return;
+ const litCount=Math.round(telemetryRpmRatio*8);
+ const redline=String(telemetryRpmRatio>=.88&&gearLabel!=='N');
+ if(gearBadgeEl.textContent!==gearLabel)gearBadgeEl.textContent=gearLabel;
+ gearBadgeEl.dataset.gear=gearLabel;
+ gearBadgeEl.dataset.redline=redline;
+ rpmStripEl.dataset.lit=String(litCount);
+ rpmStripEl.dataset.redline=redline;
+ rpmStripEl.setAttribute('aria-valuenow',String(Math.round(telemetryRpmRatio*100)));
+ rpmLeds.forEach((led,i)=>led.classList.toggle('on',i<litCount));
+}
+function readSignedForwardSpeed(){
+ if(Number.isFinite(player.roadU))return player.roadU;
+ const vS=Number(player.vS)||0,vL=Number(player.vL)||0;
+ if(vS!==0||vL!==0){
+  const yaw=Number(player.yaw)||0;
+  return vS*Math.cos(yaw)+vL*Math.sin(yaw);
+ }
+ return Number(player.speed)||0;
+}
+function syncGearAndRpm(){
+ const u=readSignedForwardSpeed();
+ const speed=Math.abs(u);
+ let gearLabel,rpm;
+ if(u<-.25){
+  gearLabel='R';telemetryGear=0;
+  rpm=typeof gearSteadyRpm==='function'?gearSteadyRpm(speed,0,!!input.brake):50+speed*15.2;
+ }else if(speed<.25&&(state!=='running'||!input.gas)){
+  gearLabel='N';telemetryGear=0;rpm=50;
+ }else{
+  telemetryGear=typeof selectVirtualGear==='function'?selectVirtualGear(speed,telemetryGear):Math.min(5,Math.floor(speed/7));
+  gearLabel=String(telemetryGear+1);
+  rpm=typeof gearSteadyRpm==='function'?gearSteadyRpm(speed,telemetryGear,!!input.gas):50+speed*6;
+ }
+ telemetryRpmRatio=gearLabel==='N'?0:clamp((rpm-50)/(212-50),0,1);
+ renderGearAndRpm(gearLabel);
+}
 function syncRoadTelemetry(dt){
  syncRoadTelemetryVisibility();
  if(!roadTelemetryEl||roadTelemetryEl.hidden)return;
+ syncGearAndRpm();
  const stepDt=clamp(Number(dt)||.06,.001,.5);
  const pedalAlpha=1-Math.exp(-stepDt*24),gripAlpha=1-Math.exp(-stepDt*15);
  const {rawThr,rawBrk}=readPedalTargets();
@@ -363,13 +407,15 @@ function renderSectorBreakdown(){
  const configuredLaps=Math.max(1,Number(trackInfo()?.laps)||1);
  const recordedLaps=Math.min(configuredLaps,Math.max(1,Math.ceil(raceSplits.length/3)));
  const laps=[];
+ const bestSectorNet=[Infinity,Infinity,Infinity];
  for(let lapIndex=0;lapIndex<recordedLaps;lapIndex++){
   const sectors=[];let lapSum=0,complete=true;
   for(let sec=0;sec<3;sec++){
    const idx=lapIndex*3+sec;
-   if(idx<raceSplits.length&&Number.isFinite(raceSplits[idx])){
-    const prev=idx===0?0:raceSplits[idx-1];
-    const net=Math.max(0,raceSplits[idx]-(Number.isFinite(prev)?prev:0));
+   const prev=idx===0?0:raceSplits[idx-1];
+   if(Number.isFinite(prev)&&Number.isFinite(raceSplits[idx])){
+    const net=Math.max(0,raceSplits[idx]-prev);
+    bestSectorNet[sec]=Math.min(bestSectorNet[sec],net);
     const hasPb=pbSplits&&idx<pbSplits.length&&Number.isFinite(pbSplits[idx])&&(idx===0||Number.isFinite(pbSplits[idx-1]));
     const pbNet=hasPb?Math.max(0,pbSplits[idx]-(idx===0?0:pbSplits[idx-1])):null;
     const isPB=pbNet!==null&&net<pbNet-1e-4;
@@ -401,7 +447,14 @@ function renderSectorBreakdown(){
  const consVal=document.createElement('b');consVal.id='consistencyValue';
  consVal.textContent=consistency!==null?'±'+consistency.toFixed(2)+' s':'—';
  consStat.appendChild(consVal);
- summary.append(bestStat,consStat);
+ const optLap=bestSectorNet[0]+bestSectorNet[1]+bestSectorNet[2];
+ const optStat=document.createElement('span');optStat.textContent='OPT LAP';
+ const optVal=document.createElement('b');optVal.id='optLapValue';
+ optVal.textContent=Number.isFinite(optLap)?formatTime(optLap):'—';
+ const gainCenti=Math.round((bestLapTime-optLap+1e-9)*100);
+ if(recordedLaps>1&&hasCompleted&&gainCenti>=1)optVal.textContent+=' (−'+(gainCenti/100).toFixed(2)+'s)';
+ optStat.appendChild(optVal);
+ summary.append(bestStat,consStat,optStat);
  if(roadTelemetryEl&&!roadTelemetryEl.hidden){
   for(const [label,id,value] of [['PEAK LAT','peakLatGValue',peakLatG],['PEAK BRK','peakBrakeGValue',peakBrakeG]]){
    const stat=document.createElement('span'),reading=document.createElement('b');
@@ -423,6 +476,9 @@ function renderSectorBreakdown(){
    const td=document.createElement('td');td.className='sector-cell';td.dataset.sector='S'+(sec+1);
    const entry=lap.sectors[sec];
    if(entry){
+    if(recordedLaps>1&&Math.abs(entry.net-bestSectorNet[sec])<=1e-9){
+     td.classList.add('is-session-best');td.dataset.sessionBest='true';
+    }
     const timeSpan=document.createElement('span');timeSpan.className='sector-time';timeSpan.textContent=formatTime(entry.net);
     td.appendChild(timeSpan);
     if(entry.isPB){
