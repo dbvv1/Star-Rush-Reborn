@@ -8,6 +8,11 @@ export default {
    const bytes=Uint8Array.from(atob(COURSE_ARTWORK[url.pathname]),char=>char.charCodeAt(0));
    return new Response(request.method==='HEAD'?null:bytes,{headers:{'content-type':'image/webp','content-length':String(bytes.length),'cache-control':'public, max-age=31536000, immutable','x-content-type-options':'nosniff'}});
   }
+  if(typeof PBR_HDR_ARTWORK!=='undefined'&&Object.hasOwn(PBR_HDR_ARTWORK,url.pathname)){
+   if(request.method!=='GET'&&request.method!=='HEAD')return new Response('Method not allowed',{status:405,headers:{allow:'GET, HEAD'}});
+   const bytes=Uint8Array.from(atob(PBR_HDR_ARTWORK[url.pathname]),char=>char.charCodeAt(0));
+   return new Response(request.method==='HEAD'?null:bytes,{headers:{'content-type':'image/vnd.radiance','content-length':String(bytes.length),'cache-control':'public, max-age=31536000, immutable','x-content-type-options':'nosniff'}});
+  }
   if(Object.hasOwn(IMPACT_AUDIO,url.pathname)){
    if(request.method!=='GET'&&request.method!=='HEAD')return new Response('Method not allowed',{status:405,headers:{allow:'GET, HEAD'}});
    const bytes=Uint8Array.from(atob(IMPACT_AUDIO[url.pathname]),char=>char.charCodeAt(0));

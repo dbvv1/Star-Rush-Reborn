@@ -1,0 +1,100 @@
+{
+  "pipeline": "gemini-3-nano-banana-a1dbv-wave-aaa1-hdr-v3",
+  "license": "CC0-1.0",
+  "resolution": [
+    512,
+    512
+  ],
+  "waterResolution": [
+    512,
+    512
+  ],
+  "skyResolution": [
+    2048,
+    1024
+  ],
+  "hdriResolution": [
+    512,
+    256
+  ],
+  "targetLookResolution": [
+    1280,
+    720
+  ],
+  "sources": {
+    "target-look": {
+      "file": "source/nb-target-look.webp",
+      "sha256": "3fbeba9b5efc84bbd36554bbd4409734fd8ad0ee5c519cede345f679d39a23e0",
+      "generator": "Gemini 3 Nano Banana (native image_gen, 1280x720)",
+      "prompt": "AAA next-gen coastal highway racing game Target Look screenshot inspired by Forza Horizon and Gran Turismo at golden hour, chase camera view behind a sleek closed-cockpit mid-engine GT supercar in metallic cyan-blue clearcoat paint with smoked glass canopy, carbon fiber swan-neck rear wing, full-width glowing crimson LED tail light blade and twin titanium exhausts, cornering along a sweeping Japanese Pacific cliffside dark aggregate asphalt highway"
+    },
+    "golden-sky": {
+      "file": "source/nb-golden-sky.webp",
+      "sha256": "94bf73a6472c4b75672c934ff25b91c0750656fd65bc364c978ef3888ddec134",
+      "generator": "Gemini 3 Nano Banana (native image_gen -> 2:1 pole-converged master with Pacific horizon)",
+      "prompt": "360-degree equirectangular full-sphere environment skybox panorama of a golden hour Japanese Pacific Ocean coastline, clear deep cobalt-azure zenith sky grading into warm apricot-gold horizon mist, low golden sun glowing through scattered golden cumulus clouds over a calm distant ocean horizon",
+      "sunUv": [
+        0.6196,
+        0.458
+      ],
+      "sunPeakHdr": 22.5,
+      "yaw": -0.75
+    },
+    "asphalt": {
+      "file": "source/nb-asphalt.webp",
+      "sha256": "d3d69c6a3edc7fd9ecd775e1850d4501dbecabf90ed71635d73943b94566307f",
+      "generator": "Gemini 3 Nano Banana (native 2K 1:1 -> watermark-cropped toroidal C1 master)",
+      "yMin": 0.024,
+      "yMax": 0.118,
+      "normalStrength": 0.55,
+      "roughnessRange": [
+        0.28,
+        0.86
+      ],
+      "aoStrength": 0.38,
+      "webpQuality": 86
+    },
+    "concrete": {
+      "file": "source/nb-concrete.webp",
+      "sha256": "99498b5674c0344ae5856b94319192f9377b697f23ba215bada49e14d301d6d0",
+      "generator": "Gemini 3 Nano Banana (native 2K 1:1 -> watermark-cropped toroidal C1 master)",
+      "yMin": 0.14,
+      "yMax": 0.46,
+      "normalStrength": 0.85,
+      "roughnessRange": [
+        0.54,
+        0.92
+      ],
+      "aoStrength": 0.34,
+      "webpQuality": 86
+    },
+    "rock": {
+      "file": "source/nb-rock.webp",
+      "sha256": "ee4168c4ed24b2484b1da076426df397fdca05c7481974f5ddca1f217a1a25d6",
+      "generator": "Gemini 3 Nano Banana (native 2K 1:1 -> watermark-cropped toroidal C1 master)",
+      "yMin": 0.028,
+      "yMax": 0.215,
+      "normalStrength": 1.65,
+      "roughnessRange": [
+        0.42,
+        0.93
+      ],
+      "aoStrength": 0.56,
+      "webpQuality": 86
+    },
+    "turf": {
+      "file": "source/nb-turf.webp",
+      "sha256": "fb658c4df4ae596ff7810d3d7756fa07fa1fc8f01c8121b36b6191a686e8fa87",
+      "generator": "Gemini 3 Nano Banana (native 2K 1:1 -> watermark-cropped toroidal C1 master)",
+      "yMin": 0.042,
+      "yMax": 0.235,
+      "normalStrength": 0.9,
+      "roughnessRange": [
+        0.64,
+        0.95
+      ],
+      "aoStrength": 0.44,
+      "webpQuality": 84
+    }
+  }
+}

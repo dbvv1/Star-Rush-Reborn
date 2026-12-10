@@ -1,0 +1,15 @@
+Creative Commons Legal Code — CC0 1.0 Universal (Public Domain Dedication)
+
+All procedural PBR material source recipes, derived Albedo / OpenGL Normal /
+Micro-Wet Roughness / Cavity Ambient Occlusion maps, Ocean Wave Normal maps,
+360-degree Equirectangular Golden-Hour Coastal Skybox panoramas, and 32-bit
+RGBE High-Dynamic-Range IBL environment maps in `assets/pbr-coast/` are
+original algorithmic works created for Star-Rush-Reborn and dedicated to the
+public domain under Creative Commons Zero v1.0 Universal (CC0 1.0).
+
+To the extent possible under law, the authors have waived all copyright and
+related or neighboring rights to these assets. You may copy, modify,
+distribute, and use the assets, even for commercial purposes, all without
+asking permission.
+
+Full legal text: https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt

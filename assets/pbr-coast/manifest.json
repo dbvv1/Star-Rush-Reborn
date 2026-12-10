@@ -1,0 +1,150 @@
+{
+  "pipeline": "gemini-3-nano-banana-a1dbv-wave-aaa1-hdr-v3",
+  "license": "CC0-1.0",
+  "recipeSha256": "ce9d4905c40afdfbcffebdfa7f2538fdca5adedd9918703ccb2b3396a8bd65fb",
+  "targetLook": {
+    "file": "target-look.webp",
+    "sha256": "9a9c36404dbc53ad024e653d72579b73737d7e779d3d12146e20d4d80209d6bf",
+    "bytes": 57574,
+    "width": 1280,
+    "height": 720
+  },
+  "runtimeAssets": {
+    "asphalt-albedo": {
+      "file": "asphalt-albedo.webp",
+      "sha256": "068aac7a5c5ed5a28f36178f8da00478824498edad57ded49e52cf176fb07fee",
+      "bytes": 35268,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "srgb",
+      "mime": "image/webp"
+    },
+    "asphalt-normal": {
+      "file": "asphalt-normal.webp",
+      "sha256": "a63e1247d773dbd39f8c1a51d4d1d17762acb7b72e11ea58e7b17608dd0caad5",
+      "bytes": 373036,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "asphalt-orm": {
+      "file": "asphalt-orm.webp",
+      "sha256": "71c1db620bf4497050aac1e45ab98776011b27790b2fffbdc272adadb6049aeb",
+      "bytes": 215726,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "concrete-albedo": {
+      "file": "concrete-albedo.webp",
+      "sha256": "cab7d3bddf5f32e8799813ac767d8ee3ed19926f98afc65c75fff1e1b4c66f6a",
+      "bytes": 21844,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "srgb",
+      "mime": "image/webp"
+    },
+    "concrete-normal": {
+      "file": "concrete-normal.webp",
+      "sha256": "e04877518d1a605828b0f32193f5c7c1d4aeb1a4d501aa4a5397bc6c05a55985",
+      "bytes": 401380,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "concrete-orm": {
+      "file": "concrete-orm.webp",
+      "sha256": "5c92bd73c5461d32bdbeb3978c81de11f4fa5a4927d10ce82d69d587fca498cf",
+      "bytes": 187106,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "rock-albedo": {
+      "file": "rock-albedo.webp",
+      "sha256": "ca7f6cc8f118d07754ad134c24ed19614d0d4a9589006c4fa0da5d3b36a56181",
+      "bytes": 21664,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "srgb",
+      "mime": "image/webp"
+    },
+    "rock-normal": {
+      "file": "rock-normal.webp",
+      "sha256": "22e073ab133d7904a1cee54b332342dfa5441c0bc05119727bc332d62e3f0a47",
+      "bytes": 379980,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "rock-orm": {
+      "file": "rock-orm.webp",
+      "sha256": "14605fbb7b831dfb16e18ca8f81d4bb2bf9acfce547136c75723389706d570f6",
+      "bytes": 178860,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "turf-albedo": {
+      "file": "turf-albedo.webp",
+      "sha256": "01e6f2a9f9a7515df2f5fe7cdc77c2e5772382a917447af2080bb59b8fa596f0",
+      "bytes": 46964,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "srgb",
+      "mime": "image/webp"
+    },
+    "turf-normal": {
+      "file": "turf-normal.webp",
+      "sha256": "1d6f6d145f62836bc1aba6c5db3e7b328a9dad78c9d120bfe0328a963d4c15b4",
+      "bytes": 391792,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "turf-orm": {
+      "file": "turf-orm.webp",
+      "sha256": "97bbbd12a8c124a2ade51128d0279b312809ec74575cdcdd686d95e8ea35ca82",
+      "bytes": 182216,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "water-normal": {
+      "file": "water-normal.webp",
+      "sha256": "80b8141525bdb500d6cec88cedc3618713fa00006476dbec7f49d2fbd939c6b5",
+      "bytes": 59986,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "golden-coast-sky": {
+      "file": "golden-coast-sky.webp",
+      "sha256": "4ac5097f8e784c7581067670384696322bd3f00efca2924818020bd68c2589d7",
+      "bytes": 19888,
+      "width": 2048,
+      "height": 1024,
+      "colorSpace": "srgb",
+      "mime": "image/webp",
+      "yaw": -0.75
+    },
+    "golden-coast-env": {
+      "file": "golden-coast-env.hdr",
+      "sha256": "780b617c2c1e104b6c0f3487a9ce464604fe28503972c50eceb3a77d45ac2ee9",
+      "bytes": 171099,
+      "width": 512,
+      "height": 256,
+      "colorSpace": "radiance-hdr-linear",
+      "mime": "image/vnd.radiance"
+    }
+  }
+}
