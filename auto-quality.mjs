@@ -40,11 +40,21 @@ function lowerBound(arr,len,value){
  return lo;
 }
 
+export function isSoftwareWebGLContext(gl){
+ if(!gl||typeof gl.getParameter!=='function')return false;
+ try{
+  const dbg=typeof gl.getExtension==='function'?gl.getExtension('WEBGL_debug_renderer_info'):null;
+  const raw=String((dbg&&gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))||(gl.RENDERER!==undefined&&gl.getParameter(gl.RENDERER))||'');
+  return /swiftshader|llvmpipe|lavapipe|softpipe|software rasterizer|microsoft basic render/i.test(raw);
+ }catch{return false}
+}
+
 export function createAutoQualityGovernor(visibility,overrides={}){
  const cfg={...AUTO_QUALITY_DEFAULTS,...overrides};
  const cap=cfg.windowSize,ring=new Float64Array(cap),sorted=new Float64Array(cap);
  const severeCap=64,severeTimes=new Float64Array(severeCap),severeCredits=new Float64Array(severeCap);
- let tier=2,lastAt=null,lastSwitchAt=-Infinity;
+ const initTier=overrides.initialTier==='low'||overrides.initialTier===0?0:overrides.initialTier==='medium'||overrides.initialTier===1?1:2;
+ let tier=initTier,lastAt=null,lastSwitchAt=-Infinity;
  let ringHead=0,count=0,windowSum=0,recalcCounter=0;
  let severeHead=0,severeCount=0,severeMs=0;
  let slowFrames=0,fastFrames=0,recentFastStreak=0,lastMeanMs=16.7,lastP95Ms=16.7;

@@ -179,7 +179,7 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
   return {mesh,tex,geo,mat,inScene:false};
  })();
  const panorama=createSkyPanorama(scene,skyPanorama);
- const qualityGovernor=capture?null:makeQualityGovernor?.();
+ const qualityGovernor=capture?null:makeQualityGovernor?.(renderer.getContext());
  const releaseSky=()=>{qualityGovernor?.dispose();panorama?.dispose();environment?.dispose?.();contactShadow.tex.dispose();contactShadow.geo.dispose();contactShadow.mat.dispose();globalThis.removeEventListener?.('pagehide',onPageHide);canvas.removeEventListener?.('webglcontextlost',releaseSky);};
  const onPageHide=event=>{if(!event.persisted)releaseSky();};
  if(panorama||qualityGovernor||environment){globalThis.addEventListener?.('pagehide',onPageHide);canvas.addEventListener?.('webglcontextlost',releaseSky);}

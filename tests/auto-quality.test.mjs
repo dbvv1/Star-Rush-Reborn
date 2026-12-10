@@ -8,6 +8,7 @@ import {
   AUTO_QUALITY_DEFAULTS,
   createAutoQualityGovernor,
   createVisibleAutoQualityGovernor,
+  isSoftwareWebGLContext,
   pixelRatio,
 } from '../auto-quality.mjs';
 import {initializeRendering} from '../render-init.js';
@@ -291,4 +292,29 @@ test('default road autoQuality closed-loop wiring, ?autoQuality=baseline opt-out
   } finally {
     await wDefault.happyDOM.close();
   }
+});
+
+test('software WebGL2 rasterizers (SwiftShader/llvmpipe) seed initial auto tier to low while hardware GPUs boot at high', () => {
+  const swGl = {
+    RENDERER: 0x1F01,
+    getExtension: name => (name === 'WEBGL_debug_renderer_info' ? {UNMASKED_RENDERER_WEBGL: 0x9246} : null),
+    getParameter: p => (p === 0x9246 ? 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)' : ''),
+  };
+  const hwGl = {
+    RENDERER: 0x1F01,
+    getExtension: name => (name === 'WEBGL_debug_renderer_info' ? {UNMASKED_RENDERER_WEBGL: 0x9246} : null),
+    getParameter: p => (p === 0x9246 ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0)' : ''),
+  };
+  assert.equal(isSoftwareWebGLContext(swGl), true);
+  assert.equal(isSoftwareWebGLContext(hwGl), false);
+  assert.equal(isSoftwareWebGLContext({}), false);
+
+  const swGov = createAutoQualityGovernor(makeVisibility(), {initialTier: isSoftwareWebGLContext(swGl) ? 'low' : 'high'});
+  assert.equal(swGov.snapshot().tier, 'low');
+  assert.equal(swGov.update('auto', 16, 1280, 720, 1.5), 'low', 'software rasterizer avoids initial 2048 shadow stall on frame 1');
+  assert.equal(swGov.update('high', 32, 1280, 720, 1.5), 'high', 'manual high override still renders high verbatim');
+
+  const hwGov = createAutoQualityGovernor(makeVisibility(), {initialTier: isSoftwareWebGLContext(hwGl) ? 'low' : 'high'});
+  assert.equal(hwGov.snapshot().tier, 'high');
+  assert.equal(hwGov.update('auto', 16, 1280, 720, 1.5), 'high');
 });
