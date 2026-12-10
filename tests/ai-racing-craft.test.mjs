@@ -49,7 +49,7 @@ function assertCarFiniteAndBounded(car,power,tag){
 
 const HOOKS=`window.craftQA={
  player,input,physics,start,reset,updateDrivingAssists,updateRaceFeatures,resolveContacts,
- road,atRoad,courseDelta,raceDistance,
+ road,atRoad,courseDelta,raceDistance,skids,captureRuntime,
  get bots(){return raceBots},
  get state(){return state},set state(v){state=v},
  set demo(v){demoDriving=v},set assisted(v){assistedSteer=v},
@@ -331,4 +331,66 @@ test('5. Multi-lap full races achieve 100% AI completion, non-DNF demo competiti
   });
  }
  console.table(summaryRows);
+});
+
+test('6. power-tires-v1 two-AI simultaneous side-pinch against outer hairpin guardrail escapes cleanly via peak-slip limiter without stalling',async()=>{
+ const powerMode=MODES.find(m=>m.power);
+ await withHarness(powerMode,async q=>{
+  for(const track of TRACK_IDS){
+   q.choose(track,'race');
+   Object.assign(q.player,{s:5,l:0,vS:0,vL:0,speed:0});
+   // Reproduce the exact docs/quality.md failure mode: two AI rivals pressed side-by-side against outer guardrail at shallow/moderate post-peak slip angles
+   const bendS=track==='coast-reborn'?455:track==='sakura-reborn'?510:210;
+   Object.assign(q.bots[0],{s:bendS,l:6.05,targetLane:4.8,yaw:.21,vS:3.6,vL:2.4,speed:4.33,spin:.35});
+   Object.assign(q.bots[1],{s:bendS+.8,l:3.72,targetLane:4.8,yaw:.19,vS:3.9,vL:2.1,speed:4.43,spin:.28});
+   Object.assign(q.bots[2],{s:bendS-22,l:-5.98,targetLane:-4.8,yaw:-.18,vS:3.4,vL:-2.2,speed:4.05,spin:-.32});
+   let maxPen=0;
+   for(let tick=0;tick<120*6&&q.state==='running';tick++){
+    q.input.gas=false;q.input.brake=true;q.assisted=0;
+    q.physics(DT);
+    for(const b of q.bots)assertCarFiniteAndBounded(b,true,`power-pinch:${track}:t${tick}`);
+    for(let i=0;i<q.bots.length;i++)for(let j=i+1;j<q.bots.length;j++){
+     maxPen=Math.max(maxPen,obbOverlapDepth(q.bots[i],q.bots[j],q.courseDelta));
+    }
+   }
+   assert.ok(maxPen<=.03,`power-pinch:${track} overlap ${maxPen}`);
+   for(let i=0;i<q.bots.length;i++){
+    const b=q.bots[i],base=i===2?bendS-22:bendS;
+    assert.ok(b.s-base>55,`power-pinch:${track} bot ${i} stalled against rail (ds=${b.s-base})`);
+    assert.ok(b.vS>=9.2,`power-pinch:${track} bot ${i} failed to accelerate out of post-peak slip (vS=${b.vS})`);
+    assert.ok(Math.abs(b.yaw)<.45,`power-pinch:${track} bot ${i} failed to realign heading (yaw=${b.yaw})`);
+   }
+  }
+ });
+});
+
+test('7. Road threshold-braking and rival grip-limit cornering emit pooled asphalt tire marks while captureRuntime remains invariant',async()=>{
+ await withHarness(MODES[0],async q=>{
+  q.choose('coast-reborn','race');
+  for(const m of q.skids)m.life=0;
+  Object.assign(q.player,{s:240,l:0,vS:27,vL:0,speed:27,yaw:0,velocityYaw:0,drifting:false,jump:0});
+  Object.assign(q.bots[0],{s:252,l:2.0,vS:28,vL:0,speed:28,yaw:.14,velocityYaw:0,braking:true,ax:-6.2});
+  for(let tick=0;tick<18;tick++){
+   q.input.gas=false;q.input.brake=true;q.assisted=0;
+   q.physics(DT);
+  }
+  const activeMarks=q.skids.filter(m=>m.life>0).length;
+  assert.ok(activeMarks>=4,`expected threshold-braking / rival grip-limit tire marks, got ${activeMarks}`);
+
+  // Verify captureRuntime.active suppresses dynamic tire mark injection
+  for(const m of q.skids)m.life=0;
+  const prevCapture=q.captureRuntime.active;
+  q.captureRuntime.active=true;
+  try{
+   Object.assign(q.player,{s:260,l:0,vS:27,vL:0,speed:27,yaw:0,velocityYaw:0,drifting:false,jump:0});
+   for(let tick=0;tick<12;tick++){
+    q.input.gas=false;q.input.brake=true;q.assisted=0;
+    q.physics(DT);
+   }
+   const captureMarks=q.skids.filter(m=>m.life>0).length;
+   assert.equal(captureMarks,0,'captureRuntime.active must keep baseline tire marks untouched');
+  }finally{
+   q.captureRuntime.active=prevCapture;
+  }
+ });
 });

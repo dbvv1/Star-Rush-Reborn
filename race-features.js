@@ -10,6 +10,7 @@ function prepareRaceFeatures(){
  if(typeof demoDriving!=='undefined'&&demoDriving&&typeof runOrigin!=='undefined')runOrigin='attract-demo';
  raceBots=[];raceDNF=false;raceDNFReason='';firstFinish=null;ghostRun=getBestGhost();ghostPose=null;ghostCursor=0;ghostPoints=[];ghostClock=0;raceSplits=[];lapTimes=[];nextSector=1;nextLap=1;featureClock=0;
  if(typeof resetChassisSuspension==='function')resetChassisSuspension();
+ if(typeof resetDynamicTireMarks==='function')resetDynamicTireMarks();
  if(typeof roadDriving!=='undefined'&&roadDriving&&!(typeof captureRuntime!=='undefined'&&captureRuntime?.active)&&typeof settings!=='undefined'&&Number.isFinite(settings?.fov)&&typeof cameraFov==='number')cameraFov=settings.fov;
  $('resultGrid').replaceChildren();$('splitLabel').textContent='SECTOR 1 / 3';$('splitDelta').textContent='';$('lapTimeLabel').textContent='';$('coach').hidden=eventType!=='practice';
  if(raceMode==='circuit'&&eventType==='race'&&!net.room){player.l=-1.8;for(let i=0;i<3;i++){const model=cloneCar(i),startLane=(i%2?-1:1)*1.9;model.root.tint=rivalPaint[i];raceBots.push({s:-3.8*Math.floor((i+1)/2),l:startLane,startLane,targetLane:startLane,speed:0,vS:0,vL:0,spin:0,turnRate:0,roadSteer:0,braking:false,ax:0,visualRoll:0,visualPitch:0,visualSteer:0,yaw:0,velocityYaw:0,lateralSpeed:0,contactSound:0,wallStuck:0,color:rivalPaint[i],name:rivalNames[i],node:model.root,finishAt:null,index:i})}}
@@ -139,15 +140,26 @@ function rivalRoadControls(bot,lane,pace,speedCap){
   safe=Math.min(safe,vAllow);
  }
  safe=Math.min(safe,speedCap);
- const wallPin=Math.abs(bot.l)>5.2&&bot.yaw*Math.sign(bot.l)>.26;
- const aimLane=wallPin?-Math.sign(bot.l)*1.2:lane;
+ const wallPin=Math.abs(bot.l)>(powerTiresCandidate?4.85:5.2)&&bot.yaw*Math.sign(bot.l)>(powerTiresCandidate?.08:.26);
+ const aimLane=wallPin?-Math.sign(bot.l)*(powerTiresCandidate?1.45:1.2):lane;
  const r=road(bot.s),lookAhead=Math.abs(bot.yaw)>1.0?9:clamp(bot.speed*.62,8,20);
  const delta=sub(atRoad(bot.s+lookAhead,aimLane,0),atRoad(bot.s,bot.l,0));
  const angle=wrapAngle(Math.atan2(dot(delta,r.R),dot(delta,r.T))-bot.yaw);
  const effAngle=clamp(angle,-1.35,1.35);
  const L=RoadVehicleModel.config.frontAxle+RoadVehicleModel.config.rearAxle;
  const kNow=road(bot.s+6).curv,ffCurv=wallPin?0:kNow/clamp(1-kNow*bot.l,.5,1.5);
- const wheel=Math.atan2(2*L*Math.sin(effAngle),Math.max(7,lookAhead))+Math.atan(L*ffCurv)*.55;
+ let wheel=Math.atan2(2*L*Math.sin(effAngle),Math.max(7,lookAhead))+Math.atan(L*ffCurv)*.55;
+ if(powerTiresCandidate&&bot.speed>3.5){
+  const cy=Math.cos(bot.yaw||0),sy=Math.sin(bot.yaw||0);
+  const u=(bot.vS||0)*cy+(bot.vL||0)*sy,v=-(bot.vS||0)*sy+(bot.vL||0)*cy,rYaw=bot.spin||0;
+  if(u>2.5){
+   const cfg=RoadVehicleModel.config,nomFront=cfg.mass*cfg.gripAcceleration*(cfg.rearAxle/L);
+   const frontCap=clamp(bot.roadLoads?.frontLimit||nomFront,nomFront*.35,nomFront*1.65);
+   const peakSlip=clamp(Math.PI*frontCap/(2*cfg.mass*55),.068,.24);
+   const flowAngle=Math.atan2(v+cfg.frontAxle*rYaw,Math.max(3,u));
+   wheel=clamp(wheel,flowAngle-peakSlip*1.08,flowAngle+peakSlip*1.08);
+  }
+ }
  const velYaw=bot.speed>.4?Math.atan2(bot.vL,bot.vS):bot.yaw,slip=wrapAngle(bot.yaw-velYaw);
  const slideDamp=powerTiresCandidate&&bot.speed>6&&Math.abs(slip)>.09?slip*.55:0;
  let steer=clamp(wheel/RoadVehicleModel.steeringLimit(Math.max(0,bot.speed))+slideDamp,-1,1);
@@ -177,7 +189,7 @@ function resolveRivalRail(bot,dt){
   const reLimit=RAIL_INNER-carLateralExtent(bot.yaw);
   if(Math.abs(bot.l)>reLimit)bot.l=side*Math.max(0,reLimit-.008);
  }
- if((nearWall||Math.abs(bot.l)>5.4)&&(bot.vS<2.4||Math.abs(bot.yaw)>.85)){
+ if((nearWall||Math.abs(bot.l)>(powerTiresCandidate?5.05:5.4))&&(bot.vS<(powerTiresCandidate?4.2:2.4)||Math.abs(bot.yaw)>(powerTiresCandidate?.55:.85))){
   bot.wallStuck=(bot.wallStuck||0)+dt;
   const side=Math.sign(bot.l)||(Math.sign(bot.yaw)||1);
   if(bot.wallStuck>.26){
@@ -308,6 +320,7 @@ function updateRaceFeatures(dt){
  }
  resolveVehicleContacts(dt);
  sampleChassisPhysics(dt);
+ if(typeof updateDynamicTireMarks==='function')updateDynamicTireMarks(dt);
  if(runOrigin==='player'&&raceMode==='circuit'&&!net.room){ghostClock+=dt;if(ghostClock>=.1){ghostClock=0;ghostPoints.push([Number(raceClock().toFixed(3)),Number(player.s.toFixed(3)),Number(player.l.toFixed(3)),Number(player.yaw.toFixed(4)),Number(player.jump.toFixed(3))])}}
  if(raceMode==='circuit'){
   while(player.s>=nextSector*CIRCUIT_LENGTH/3&&nextSector<=trackInfo().laps*3){raceSplits.push(raceClock());const best=ghostRun?.splits?.[nextSector-1];$('splitLabel').textContent='SECTOR '+((nextSector-1)%3+1)+' / 3';if(best){const delta=raceClock()-best;$('splitDelta').textContent=(delta>0?'+':'−')+Math.abs(delta).toFixed(2)+' s';$('splitDelta').style.color=delta>0?'#f1b8c6':'#b9edcf'}else $('splitDelta').textContent='分段 '+formatTime(raceClock()-(raceSplits[nextSector-2]||0));nextSector++}
@@ -585,14 +598,65 @@ function articulateRivalPose(bot,rr,safeDt){
   chassis.local=trs([0,bob,0],[1,1,1],[bot.visualRoll,0,bot.visualPitch]);
   updateTailLamps(chassis,braking);
  }
- if(head){
-  const curvAhead=typeof road==='function'?road((bot.s||0)+16).curv||0:rr?.curv||0;
-  const headRoll=clamp(-bot.visualRoll*.55,-.13,.13);
-  const headYaw=clamp(-(bot.visualSteer*.15+clamp(curvAhead*3.2,-.09,.09)),-.24,.24);
-  const headPitch=clamp(bot.visualPitch*.45,-.038,.038);
-  head.local=trs([-.31-Math.sin(bot.visualPitch)*1.1,1.57+bob,Math.sin(bot.visualRoll)*.85],[1,1,1],[headRoll,headYaw,headPitch]);
+   if(head){
+    const curvAhead=typeof road==='function'?road((bot.s||0)+16).curv||0:rr?.curv||0;
+    const headRoll=clamp(-bot.visualRoll*.55,-.13,.13);
+    const headYaw=clamp(-(bot.visualSteer*.15+clamp(curvAhead*3.2,-.09,.09)),-.24,.24);
+    const headPitch=clamp(bot.visualPitch*.45,-.038,.038);
+    head.local=trs([-.31-Math.sin(bot.visualPitch)*1.1,1.57+bob,Math.sin(bot.visualRoll)*.85],[1,1,1],[headRoll,headYaw,headPitch]);
+   }
+  }
+ let dynamicSkidClock=0,playerRoadRear=null;
+ function resetDynamicTireMarks(){
+  dynamicSkidClock=0;playerRoadRear=null;
+  if(typeof raceBots!=='undefined'&&Array.isArray(raceBots))for(const b of raceBots)b.lastRear=null;
  }
-}
+ function emitRearTirePair(car,prevRear,dustIntensity){
+  if(typeof road!=='function'||typeof atRoad!=='function'||typeof trs!=='function'||typeof transform!=='function'||typeof skids==='undefined'||!Array.isArray(skids)||!skids.length)return null;
+  const r=road(car.s),p=atRoad(car.s,car.l,.085),m=trs(p,[.97,.97,.97],[0,-r.h-(car.yaw||0),Math.atan(r.slope||0)]);
+  const rear=[-1,1].map(side=>transform(m,[-1.02,0,side*.83]));
+  if(prevRear&&typeof skidIndex==='number'){
+   for(let j=0;j<2;j++){
+    const d=sub(rear[j],prevRear[j]),len=Math.hypot(d[0],d[2]);
+    if(len>.045&&len<3.2){
+     const mark=skids[skidIndex++%skids.length];
+     if(mark){mark.p=mul(add(rear[j],prevRear[j]),.5);mark.length=len+.035;mark.angle=-Math.atan2(d[2],d[0]);mark.life=2.1;}
+    }
+   }
+  }
+  if(dustIntensity>=1&&typeof emit==='function')emit(atRoad(car.s-1.02,car.l,.19),1,mul(r.T,-1.35));
+  return rear;
+ }
+ function updateDynamicTireMarks(dt){
+  if((typeof captureRuntime!=='undefined'&&captureRuntime?.active)||typeof state==='undefined'||state!=='running'||!Number.isFinite(dt)||dt<=0){
+   playerRoadRear=null;return;
+  }
+  dynamicSkidClock+=dt;
+  if(dynamicSkidClock<.026)return;
+  dynamicSkidClock=0;
+  const isRoad=typeof roadDriving!=='undefined'&&Boolean(roadDriving);
+  if(isRoad&&typeof player!=='undefined'&&player){
+   const pSlip=Math.abs(wrapAngle((player.yaw||0)-(player.velocityYaw??player.yaw??0)));
+   const baseRecording=Boolean(player.drifting||(player.exitTime>0&&pSlip>.06));
+   const brakeLoad=typeof input!=='undefined'&&Boolean(input?.brake)&&(-chassisSusp.ax>=4.8);
+   const combinedLoad=Math.hypot(chassisSusp.ax/7.5,chassisSusp.ay/10.5)>=.84;
+   if(!baseRecording&&(player.speed||0)>7.2&&(player.jump||0)<=.08&&(brakeLoad||combinedLoad)){
+    playerRoadRear=emitRearTirePair(player,playerRoadRear,(-chassisSusp.ax>=5.8||combinedLoad)?1:0);
+   }else playerRoadRear=null;
+  }else playerRoadRear=null;
+  if(typeof raceBots!=='undefined'&&Array.isArray(raceBots)){
+   for(const bot of raceBots){
+    if(!bot||bot.finishAt!==null){if(bot)bot.lastRear=null;continue;}
+    const nearPlayer=typeof player==='undefined'||!player||typeof courseDelta!=='function'||Math.abs(courseDelta(bot.s,player.s))<95;
+    const bSlip=Math.abs(wrapAngle((bot.yaw||0)-(bot.velocityYaw??bot.yaw??0)));
+    const hardBrake=isRoad&&Boolean(bot.braking)&&(bot.ax||0)<=-4.5;
+    const hardCorner=bSlip>(isRoad?.095:.145);
+    if(nearPlayer&&(bot.speed||0)>7.5&&(hardBrake||hardCorner)){
+     bot.lastRear=emitRearTirePair(bot,bot.lastRear,(hardBrake&&(bot.ax||0)<=-5.6)||bSlip>.15?1:0);
+    }else bot.lastRear=null;
+   }
+  }
+ }
 let frameDurations=[],perfClock=0,lastPerfTime=gameClock.now(),gamepadPrior={},gamepadConnected=false,gamepadOwner=null;
 const gamepadHeldOnHandoff=new Set();
 function updateDiagnostics(now,dt){
