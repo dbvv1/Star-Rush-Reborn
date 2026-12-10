@@ -490,6 +490,36 @@ test('reverse-containing PB ghost trace interpolates monotonically without multi
         prevStartGhostT = gt;
       }
     }
+
+    // Reproduce chasing player driving past 12m, reversing below 8m and below 0m, stalling 18s,
+    // and driving forward across 0m and 8m again: formatted #splitDelta must update continuously every frame!
+    const parseDisplayedDelta = txt => {
+      const m = /^([+−-])(\d+\.\d+)\s*s$/.exec((txt || '').trim());
+      if (!m) return NaN;
+      return (m[1] === '+' ? 1 : -1) * Number(m[2]);
+    };
+    const splitEl = win.document.getElementById('splitDelta');
+    qa.start(false);
+    qa.state = 'running';
+    qa.ghostRun = {version: 1, track: 'coast-reborn', time: 305.825, splits: [225, 265, 305.825], laps: [305.825], date: 1733700000000, points: startReverseTrace};
+    let prevDisplayed = null;
+    for (let frame = 0; frame < 60 * 27; frame++) {
+      const tSec = frame / 60;
+      if (tSec < 2.2) { qa.input.gas = true; qa.input.brake = false; }
+      else if (tSec < 6.5) { qa.input.gas = false; qa.input.brake = true; }
+      else if (tSec < 21.5) { qa.input.gas = false; qa.input.brake = false; }
+      else { qa.input.gas = true; qa.input.brake = false; }
+      qa.physics(1 / 120);
+      qa.physics(1 / 120);
+      qa.updateHUD(1 / 60);
+      const curDisp = parseDisplayedDelta(splitEl.textContent);
+      assert.ok(Number.isFinite(curDisp), `expected live #splitDelta at frame ${frame} (s=${qa.player.s.toFixed(2)}m), got '${splitEl.textContent}'`);
+      if (prevDisplayed !== null) {
+        const diff = Math.abs(curDisp - prevDisplayed);
+        assert.ok(diff <= 0.30, `chaser reversal/re-entry jumped #splitDelta by ${diff.toFixed(2)}s at frame ${frame} (s=${qa.player.s.toFixed(2)}m)`);
+      }
+      prevDisplayed = curDisp;
+    }
   } finally {
     await win.happyDOM.close();
   }

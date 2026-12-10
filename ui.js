@@ -294,8 +294,8 @@ function sampleGhostTimeAtS(rawPoints,targetS){
  return ds>1e-6?mix(a[0],b[0],clamp((targetS-a[1])/ds,0,1)):a[0];
 }
 function syncSpatialGhostDelta(){
- if(state!=='running'||raceMode!=='circuit'||!(ghostRun?.points?.length>2)||!(player.s>8))return;
- const ghostTime=sampleGhostTimeAtS(ghostRun.points,player.s);
+ if(state!=='running'||raceMode!=='circuit'||!(ghostRun?.points?.length>2))return;
+ const ghostTime=sampleGhostTimeAtS(ghostRun.points,Math.max(0,Number(player.s)||0));
  if(!Number.isFinite(ghostTime))return;
  const delta=raceClock()-ghostTime,splitEl=$('splitDelta');
  if(!splitEl)return;

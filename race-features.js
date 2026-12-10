@@ -597,7 +597,7 @@ function updatePlayerChassisAndLamps(safeDt){
 function updateDynamicRoadFov(safeDt){
  if(state!=='running'){
   chassisSusp.fovOffset=0;
-  cameraFov=settings.fov;
+  if(state!=='ready'&&state!=='finished')cameraFov=settings.fov;
   return;
  }
  const cruise=typeof RoadVehicleModel!=='undefined'?((typeof powerTiresCandidate!=='undefined'&&powerTiresCandidate)?RoadVehicleModel.powerConfig.cruise:RoadVehicleModel.config.cruise):32.5;
