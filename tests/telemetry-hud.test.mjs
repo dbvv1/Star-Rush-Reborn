@@ -456,6 +456,40 @@ test('reverse-containing PB ghost trace interpolates monotonically without multi
       }
     }
     assert.ok(maxFrameGhostStep < 0.25, `expected bounded 60Hz ghost step < 0.25s, got ${maxFrameGhostStep}`);
+
+    // Reproduce start-line reversal across s < 0 + 185s stationary stall (total 305.825s):
+    // leading segment from origin (0, 0) must also obey the Lipschitz slope envelope!
+    const startReverseTrace = [
+      [0.1, 0.03, 0, 0, 0],
+      [2.0, 16.30, 0, 0, 0],
+      [5.5, -6.40, 0, 0, 0],
+      [185.0, -6.40, 0, 0, 0],
+      [188.283, 16.331, 0, 0, 0],
+    ];
+    for (let i = 1; i <= 118; i++) {
+      const t = 188.283 + i * ((305.825 - 188.283) / 118);
+      const s = 16.331 + i * ((1876.3 - 16.331) / 118);
+      startReverseTrace.push([Number(t.toFixed(3)), Number(s.toFixed(3)), 0, 0, 0]);
+    }
+    qa.start(false);
+    qa.state = 'running';
+    qa.ghostRun = {version: 1, track: 'coast-reborn', time: 305.825, splits: [225, 265, 305.825], laps: [305.825], date: 1733700000000, points: startReverseTrace};
+    let prevStartGhostT = null;
+    for (let frame = 0; frame < 60 * 10; frame++) {
+      qa.input.gas = true;
+      qa.input.brake = false;
+      qa.physics(1 / 120);
+      qa.physics(1 / 120);
+      qa.updateHUD(1 / 60);
+      if (qa.player.s > 8) {
+        const gt = qa.sampleGhostTimeAtS(startReverseTrace, qa.player.s);
+        if (prevStartGhostT !== null) {
+          const step = Math.abs(gt - prevStartGhostT);
+          assert.ok(step < 0.25, `start-reversal leading segment jumped by ${step.toFixed(3)}s at s=${qa.player.s.toFixed(2)}m`);
+        }
+        prevStartGhostT = gt;
+      }
+    }
   } finally {
     await win.happyDOM.close();
   }

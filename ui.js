@@ -229,13 +229,15 @@ function getMonotonicGhostPoints(rawPoints,finishTime=NaN,finishDist=NaN){
   if(ss[i]<curMin)curMin=ss[i];
   suffMin[i]=curMin;
  }
- const cands=[];
+ let lastOriginT=0;
+ for(let i=0;i<n;i++)if(ss[i]<=1e-4)lastOriginT=ts[i];
+ const cands=[[lastOriginT,0]];
  for(let i=0;i<n;i++){
   if(prefMax[i]-suffMin[i]>1e-6)continue;
-  if(!cands.length||ss[i]>cands[cands.length-1][1]+1e-4)cands.push([ts[i],ss[i]]);
+  const lastC=cands[cands.length-1];
+  if(ss[i]>lastC[1]+1e-4&&ts[i]>=lastC[0])cands.push([ts[i],ss[i]]);
  }
- if(!cands.length)cands.push([ts[0],ss[0]]);
- if(curMax>cands[cands.length-1][1]+1e-3)cands.push([ts[n-1],curMax]);
+ if(curMax>cands[cands.length-1][1]+1e-3&&ts[n-1]>=cands[cands.length-1][0])cands.push([ts[n-1],curMax]);
  if(fD>cands[cands.length-1][1]+1e-3&&fT>=cands[cands.length-1][0])cands.push([fT,fD]);
  let hull;
  if(cands.length<=2){
@@ -259,19 +261,19 @@ function getMonotonicGhostPoints(rawPoints,finishTime=NaN,finishDist=NaN){
  return hull;
 }
 function sampleGhostTimeAtS(rawPoints,targetS){
+ if(!Array.isArray(rawPoints)||!rawPoints.length)return null;
  const useRunEnd=rawPoints===ghostRun?.points&&Number.isFinite(ghostRun?.time);
  const points=getMonotonicGhostPoints(rawPoints,useRunEnd?ghostRun.time:NaN,useRunEnd?raceDistance():NaN);
  const n=points.length;if(!n)return null;
- if(targetS<=points[0][1])return points[0][1]>1e-6?points[0][0]*clamp(targetS/points[0][1],0,1):points[0][0];
+ if(targetS<=points[0][1])return points[0][0];
  const last=points[n-1];
  if(targetS>=last[1]){
-  const totalDist=raceDistance();
-  if(Number.isFinite(ghostRun?.time)&&totalDist>last[1]+1e-3&&ghostRun.time>=last[0]){
-   return mix(last[0],ghostRun.time,clamp((targetS-last[1])/(totalDist-last[1]),0,1));
-  }
   if(n>=2){
+   const first=points[0],spanS=Math.max(1e-4,last[1]-first[1]);
+   const maxSlope=Math.max(.28,1.25*(last[0]-first[0])/spanS);
    const prev=points[n-2],ds=last[1]-prev[1],dt=last[0]-prev[0];
-   if(ds>1e-3&&dt>0)return last[0]+(targetS-last[1])*(dt/ds);
+   const slope=ds>1e-3&&dt>0?Math.min(maxSlope,dt/ds):0;
+   return last[0]+(targetS-last[1])*slope;
   }
   return last[0];
  }
