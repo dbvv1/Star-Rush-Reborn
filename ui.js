@@ -131,6 +131,7 @@ if(roadDriving){
 }
 const roadTelemetryEl=$('roadTelemetry'),steerTickEl=$('steerTick'),gripBadgeEl=$('gripBadge'),thrBarEl=$('thrBar'),brkBarEl=$('brkBar'),sectorBreakdownEl=$('sectorBreakdown');
 let telemetryThr=0,telemetryBrk=0,telemetrySteer=0,telemetryGrip=0,spatialGhostCursor=0,preRaceGhostSnapshot=null;
+let lapTraceSamples=[],traceSampleClock=0,lastMinimapRadar={sectorGates:0,ghostVisible:false,ghostPoint:null};
 function syncRoadTelemetryVisibility(){
  if(!roadTelemetryEl)return;
  roadTelemetryEl.hidden=!(roadDriving&&!captureRuntime.active);
@@ -316,13 +317,197 @@ function renderSectorBreakdown(){
   tbody.appendChild(tr);
  }
  table.append(thead,tbody);
- sectorBreakdownEl.replaceChildren(head,table);
+ const nodes=[head,table];
+ const traceWrap=buildPaceTraceView(bestLapNumber);
+ if(traceWrap)nodes.push(traceWrap);
+ sectorBreakdownEl.replaceChildren(...nodes);
  sectorBreakdownEl.hidden=false;
+}
+function sampleLapTelemetryTrace(dt){
+ if(state!=='running'||raceMode!=='circuit'||!Number.isFinite(dt)||dt<=0||!(CIRCUIT_LENGTH>1))return;
+ traceSampleClock+=dt;
+ if(traceSampleClock<.14)return;
+ traceSampleClock=0;
+ if(lapTraceSamples.length>=1800)return;
+ const configuredLaps=Math.max(1,Number(trackInfo()?.laps)||1);
+ const lap=clamp(Math.floor(Math.max(0,Number(player.s)||0)/CIRCUIT_LENGTH)+1,1,configuredLaps);
+ const sMod=((Number(player.s)||0)%CIRCUIT_LENGTH+CIRCUIT_LENGTH)%CIRCUIT_LENGTH;
+ const {rawThr,rawBrk}=readPedalTargets();
+ const grip=roadDriving?computeRoadGripUsage(rawThr,rawBrk):(player.drifting?1.02:Math.abs(Number(player.steering)||0)*.65);
+ const speedKmh=Math.max(0,(Number(player.speed)||0)*3.6);
+ lapTraceSamples.push({
+  lap,
+  sMod:Number(sMod.toFixed(1)),
+  speedKmh:Number(speedKmh.toFixed(1)),
+  grip:Number(clamp(grip,0,1.5).toFixed(2)),
+  braking:rawBrk>.15&&speedKmh>6,
+ });
+}
+function enhanceCircuitMinimap(){
+ lastMinimapRadar={sectorGates:0,ghostVisible:false,ghostPoint:null};
+ if((typeof captureRuntime!=='undefined'&&captureRuntime?.active)||typeof mc==='undefined'||!mc||typeof mini==='undefined'||!mini||raceMode!=='circuit'||!Array.isArray(circuitSamples)||circuitSamples.length<6||!circuitBounds||!(CIRCUIT_LENGTH>1))return;
+ const w=mini.width,h=mini.height,b=circuitBounds;
+ const spanX=Math.max(1,b.maxX-b.minX),spanZ=Math.max(1,b.maxZ-b.minZ);
+ if(!Number.isFinite(w)||!Number.isFinite(h)||!Number.isFinite(spanX)||!Number.isFinite(spanZ))return;
+ const sc=Math.min((w-45)/spanX,(h-30)/spanZ);
+ const cx=(b.minX+b.maxX)*.5,cz=(b.minZ+b.maxZ)*.5;
+ const project=p=>[w*.5+(p[0]-cx)*sc,h*.5+(p[2]-cz)*sc];
+ mc.save();
+ mc.strokeStyle='#7fd6f5cc';
+ mc.lineWidth=2.2;
+ let gates=0;
+ for(const frac of [1/3,2/3]){
+  const sGate=CIRCUIT_LENGTH*frac,a=project(atRoad(sGate,-10.5,0)),c=project(atRoad(sGate,10.5,0));
+  if(Number.isFinite(a[0])&&Number.isFinite(a[1])&&Number.isFinite(c[0])&&Number.isFinite(c[1])){
+   mc.beginPath();mc.moveTo(a[0],a[1]);mc.lineTo(c[0],c[1]);mc.stroke();gates++;
+  }
+ }
+ mc.restore();
+ let ghostVisible=false,ghostPoint=null;
+ if(typeof ghostPose!=='undefined'&&ghostPose&&settings?.ghost!==false&&state==='running'){
+  const gp=project(atRoad(ghostPose.s,ghostPose.l||0,0));
+  if(Number.isFinite(gp[0])&&Number.isFinite(gp[1])){
+   mc.save();
+   mc.translate(gp[0],gp[1]);
+   mc.fillStyle='#7ee8fa';
+   mc.strokeStyle='#142038';
+   mc.lineWidth=1.4;
+   mc.beginPath();
+   mc.moveTo(0,-5.2);mc.lineTo(4.6,0);mc.lineTo(0,5.2);mc.lineTo(-4.6,0);
+   mc.closePath();
+   mc.fill();mc.stroke();
+   mc.restore();
+   ghostVisible=true;
+   ghostPoint=[Number(gp[0].toFixed(2)),Number(gp[1].toFixed(2))];
+  }
+ }
+ lastMinimapRadar={sectorGates:gates,ghostVisible,ghostPoint};
+}
+function buildPaceTraceView(bestLapNumber){
+ if(!Array.isArray(lapTraceSamples)||lapTraceSamples.length<4||!Array.isArray(circuitSamples)||circuitSamples.length<8||!circuitBounds||!(CIRCUIT_LENGTH>1))return null;
+ const availLaps=[...new Set(lapTraceSamples.map(s=>s.lap))].sort((a,b)=>a-b);
+ if(!availLaps.length)return null;
+ let activeLap=bestLapNumber&&availLaps.includes(bestLapNumber)?bestLapNumber:availLaps[0];
+ let hoveredSample=null;
+ const wrap=document.createElement('div');wrap.id='paceTraceWrap';wrap.className='pace-trace-wrap';
+ const head=document.createElement('div');head.className='pace-trace-head';
+ const title=document.createElement('span');title.className='pace-trace-title';title.textContent='TELEMETRY TRACE · 速度与制动轨迹';
+ head.appendChild(title);
+ let lapBtns=[];
+ if(availLaps.length>1){
+  const lapBar=document.createElement('div');lapBar.className='pace-trace-laps';
+  for(const ln of availLaps){
+   const btn=document.createElement('button');btn.type='button';btn.className='pace-lap-btn'+(ln===activeLap?' is-active':'');
+   btn.dataset.traceLap=String(ln);
+   btn.textContent=ln===bestLapNumber?'L'+ln+' ★':'L'+ln;
+   btn.onclick=()=>{
+    activeLap=ln;hoveredSample=null;
+    for(const b of lapBtns)b.classList.toggle('is-active',Number(b.dataset.traceLap)===activeLap);
+    renderTraceLap();
+   };
+   lapBtns.push(btn);lapBar.appendChild(btn);
+  }
+  head.appendChild(lapBar);
+ }
+ const kpis=document.createElement('div');kpis.className='pace-trace-kpis';
+ const topSpan=document.createElement('span');topSpan.textContent='TOP';const topVal=document.createElement('b');topVal.id='traceTopSpeed';topSpan.appendChild(topVal);
+ const minSpan=document.createElement('span');minSpan.textContent='APEX MIN';const minVal=document.createElement('b');minVal.id='traceMinApex';minSpan.appendChild(minVal);
+ const limSpan=document.createElement('span');limSpan.textContent='LIMIT';const limVal=document.createElement('b');limVal.id='traceLimitPct';limSpan.appendChild(limVal);
+ kpis.append(topSpan,minSpan,limSpan);
+ const cvs=document.createElement('canvas');cvs.id='paceTraceCanvas';cvs.className='pace-trace-canvas';cvs.width=420;cvs.height=116;cvs.setAttribute('aria-label','单圈速度与制动轨迹热力图');
+ const foot=document.createElement('div');foot.className='pace-trace-foot';
+ const readout=document.createElement('span');readout.id='traceInspectReadout';
+ const legend=document.createElement('span');legend.className='pace-legend';
+ for(const [col,lbl] of [['#8ad8f0','全油'],['#ffd479','极限'],['#ff6b86','制动']]){
+  const item=document.createElement('span'),dotEl=document.createElement('i');dotEl.style.background=col;
+  item.append(dotEl,document.createTextNode(lbl));legend.appendChild(item);
+ }
+ foot.append(readout,legend);
+ wrap.append(head,kpis,cvs,foot);
+ const cw=cvs.width,ch=cvs.height,b=circuitBounds;
+ const spanX=Math.max(1,b.maxX-b.minX),spanZ=Math.max(1,b.maxZ-b.minZ);
+ const sc=Math.min((cw-36)/spanX,(ch-26)/spanZ),cx=(b.minX+b.maxX)*.5,cz=(b.minZ+b.maxZ)*.5;
+ const proj=p=>[cw*.5+(p[0]-cx)*sc,ch*.5+(p[2]-cz)*sc];
+ let plotted=[];
+ function renderTraceLap(){
+  const samples=lapTraceSamples.filter(s=>s.lap===activeLap);
+  if(!samples.length)return;
+  let topS=samples[0];
+  for(const s of samples)if(s.speedKmh>topS.speedKmh)topS=s;
+  let launched=activeLap>1;
+  const rollingSamples=samples.filter(s=>{if(s.speedKmh>=topS.speedKmh*.78||s.sMod>=110)launched=true;return launched;});
+  const apexPool=rollingSamples.length?rollingSamples:samples;
+  let minS=apexPool[0];
+  for(const s of apexPool)if(s.speedKmh<minS.speedKmh)minS=s;
+  const limCount=samples.filter(s=>s.braking||s.grip>=.8).length;
+  topVal.textContent=Math.round(topS.speedKmh)+' km/h';
+  minVal.textContent=Math.round(minS.speedKmh)+' km/h';
+  limVal.textContent=Math.round(limCount/samples.length*100)+'%';
+  if(hoveredSample){
+   const tag=hoveredSample.braking?'BRK':hoveredSample.grip>=.98?'SLIP':hoveredSample.grip>=.8?'EDGE':'GRIP';
+   readout.textContent='s '+Math.round(hoveredSample.sMod)+' m · '+Math.round(hoveredSample.speedKmh)+' km/h · '+tag+' '+Math.round(hoveredSample.grip*100)+'%';
+  }else{
+   readout.textContent='弯心 s '+Math.round(minS.sMod)+' m ('+Math.round(minS.speedKmh)+' km/h) · 极速 s '+Math.round(topS.sMod)+' m';
+  }
+  const tc=cvs.getContext('2d');
+  if(!tc)return;
+  tc.clearRect(0,0,cw,ch);
+  tc.lineJoin='round';
+  tc.strokeStyle='#24314f';tc.lineWidth=6.5;tc.beginPath();
+  for(let i=0;i<circuitSamples.length;i+=5){
+   const q=proj(circuitSamples[i].p);
+   if(Number.isFinite(q[0])&&Number.isFinite(q[1]))i?tc.lineTo(q[0],q[1]):tc.moveTo(q[0],q[1]);
+  }
+  tc.closePath();tc.stroke();
+  tc.strokeStyle='#7fd6f580';tc.lineWidth=1.8;
+  for(const frac of [1/3,2/3]){
+   const sg=CIRCUIT_LENGTH*frac,a=proj(atRoad(sg,-11,0)),c=proj(atRoad(sg,11,0));
+   if(Number.isFinite(a[0])&&Number.isFinite(a[1])&&Number.isFinite(c[0])&&Number.isFinite(c[1])){
+    tc.beginPath();tc.moveTo(a[0],a[1]);tc.lineTo(c[0],c[1]);tc.stroke();
+   }
+  }
+  plotted=samples.map(s=>{const q=proj(road(s.sMod).p);return {s,x:q[0],y:q[1]};}).filter(e=>Number.isFinite(e.x)&&Number.isFinite(e.y));
+  const topRef=Math.max(40,topS.speedKmh);
+  tc.lineWidth=3.2;
+  for(let i=1;i<plotted.length;i++){
+   const p0=plotted[i-1],p1=plotted[i];
+   if(Math.abs(p1.s.sMod-p0.s.sMod)>CIRCUIT_LENGTH*.45)continue;
+   tc.strokeStyle=p1.s.braking?'#ff6b86':p1.s.grip>=.8?'#ffd479':p1.s.speedKmh>=topRef*.84?'#8ad8f0':'#7ce5c8';
+   tc.beginPath();tc.moveTo(p0.x,p0.y);tc.lineTo(p1.x,p1.y);tc.stroke();
+  }
+  const markPin=(sample,col)=>{
+   const q=proj(road(sample.sMod).p);
+   if(!Number.isFinite(q[0])||!Number.isFinite(q[1]))return;
+   tc.fillStyle=col;tc.beginPath();tc.arc(q[0],q[1],3.8,0,TAU);tc.fill();
+  };
+  markPin(minS,'#ffd479');
+  markPin(topS,'#8ad8f0');
+  if(hoveredSample)markPin(hoveredSample,'#ffffff');
+ }
+ const inspectAt=ev=>{
+  if(!plotted.length)return;
+  const rect=cvs.getBoundingClientRect?.()||{left:0,top:0,width:cw,height:ch};
+  const rw=rect.width>0?rect.width:cw,rh=rect.height>0?rect.height:ch;
+  const mx=((Number(ev.clientX)||0)-rect.left)*(cw/rw),my=((Number(ev.clientY)||0)-rect.top)*(ch/rh);
+  if(!Number.isFinite(mx)||!Number.isFinite(my))return;
+  let best=null,bestD2=Infinity;
+  for(const e of plotted){
+   const d2=(e.x-mx)*(e.x-mx)+(e.y-my)*(e.y-my);
+   if(d2<bestD2){bestD2=d2;best=e.s;}
+  }
+  if(best&&best!==hoveredSample){hoveredSample=best;renderTraceLap();}
+ };
+ cvs.addEventListener('pointermove',inspectAt);
+ cvs.addEventListener('click',inspectAt);
+ cvs.addEventListener('pointerleave',()=>{if(hoveredSample){hoveredSample=null;renderTraceLap();}});
+ renderTraceLap();
+ return wrap;
 }
 const baseReset=reset;
 reset=function(newSeed=false){
  baseReset(newSeed);
  spatialGhostCursor=0;
+ lapTraceSamples=[];traceSampleClock=0;
  resetTelemetryState();
  clearSectorBreakdown();
 };
@@ -330,6 +515,7 @@ const basePrepareRaceFeatures=prepareRaceFeatures;
 prepareRaceFeatures=function(){
  basePrepareRaceFeatures();
  spatialGhostCursor=0;
+ lapTraceSamples=[];traceSampleClock=0;
  preRaceGhostSnapshot=ghostRun?{time:ghostRun.time,splits:Array.isArray(ghostRun.splits)?[...ghostRun.splits]:[]}:null;
  resetTelemetryState();
  clearSectorBreakdown();
@@ -337,8 +523,16 @@ prepareRaceFeatures=function(){
 const baseUpdateRaceFeatures=updateRaceFeatures;
 updateRaceFeatures=function(dt){
  baseUpdateRaceFeatures(dt);
+ sampleLapTelemetryTrace(dt);
  syncSpatialGhostDelta();
 };
+if(typeof minimap==='function'){
+ const baseMinimap=minimap;
+ minimap=function(){
+  baseMinimap();
+  enhanceCircuitMinimap();
+ };
+}
 const baseUpdateHUD=updateHUD;
 updateHUD=function(dt){
  baseUpdateHUD(dt);
