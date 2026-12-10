@@ -103,16 +103,13 @@ function drawSoftware(view){
  for(let ds=-40;ds<240;ds+=5){const ss=player.s+ds,r0=road(ss),r1=road(ss+5);quads.push({d:ds,a:r0,b:r1})}
  for(const q of quads.reverse()){
   if(streetActive)pendingRoad=[];
-  const pt=(r,l,y)=>absolute(add(add(r.p,mul(r.R,l)),[0,y,0]));
+  const pt=(r,l,y)=>absolute(add(add(r.p,mul(r.R,l)),[0,y,0])),kerb=(Math.floor((player.s+q.d)/5)&1)?'#f4e7cf':'#e2684e';
   surface([pt(q.a,-10,.0),pt(q.a,10,0),pt(q.b,10,0),pt(q.b,-10,0)],'#e3dce5');
   surface([pt(q.a,-7,.05),pt(q.a,7,.05),pt(q.b,7,.05),pt(q.b,-7,.05)],'#7b829a');
+  for(const side of [-1,1]){const l0=Math.min(side*7,side*7.68),l1=Math.max(side*7,side*7.68);surface([pt(q.a,l0,.055),pt(q.a,l1,.055),pt(q.b,l1,.055),pt(q.b,l0,.055)],kerb)}
   if(Math.floor(q.d/5)%2===0)for(const l of [-2.3,2.3])surface([pt(q.a,l-.04,.06),pt(q.a,l+.04,.06),pt(q.b,l+.04,.06),pt(q.b,l-.04,.06)],'#e9edf1');
   for(const side of [-1,1])surface([pt(q.a,side*8.1,.4),pt(q.a,side*8.1,.8),pt(q.b,side*8.1,.8),pt(q.b,side*8.1,.4)],'#c0cfe2');
   if(pendingRoad?.length){
-   // Sort each 5 m segment as one group, preserving its exact original
-   // shoulder -> asphalt -> markings -> rails order and four-sided fills.
-   // Sorting its overlapping surfaces/triangles separately cuts zebra-like
-   // holes in the asphalt when a shoulder half paints after the road half.
    const center=absolute(mul(add(q.a.p,q.b.p),.5)),depth=dot(sub(center,eye),z);
    roadFaces.push({kind:'road',q:[0,0,depth],triangles:pendingRoad});
   }
@@ -131,11 +128,41 @@ function drawSoftware(view){
  }
  for(const mark of skids)if(mark.life>0){const q=project(absolute(mark.p));if(q){ctx.fillStyle='#414957';ctx.fillRect(q[0],q[1],Math.max(1,q[3]*.12),Math.max(2,q[3]*mark.length))}}
  for(const ch of chunks.values())for(const e of ch.entities.concat(ch.roadsideProps||[])){if(Math.abs(courseDelta(e.s,player.s))>170)continue;const q=project(absolute(atRoad(e.s+(e.ds||0),e.l+(e.dl||0),.2)));if(!q||e.kind==='coin'&&e.hitLap===Math.max(0,Math.floor(player.s/CIRCUIT_LENGTH)))continue;const [x,y,,sc]=q;if(e.kind==='coin'){ctx.fillStyle='#ffe2a0';ctx.beginPath();ctx.ellipse(x,y-sc*.8,sc*.25,sc*.38,0,0,TAU);ctx.fill()}else if(e.kind==='pad'){const r=road(e.s),p=(ds,l)=>absolute(atRoad(e.s+ds,e.l+l,.07));surface([p(-1.2,-1.5),p(1.2,-1.5),p(1.2,1.5),p(-1.2,1.5)],'#92e3e5')}else if(e.kind==='ramp'){const p=(ds,l,y)=>absolute(atRoad(e.s+ds,e.l+l,y));surface([p(-1.4,-1.5,.08),p(1.4,-1.5,.85),p(1.4,1.5,.85),p(-1.4,1.5,.08)],'#bfa9e3')}else if(e.kind==='cone'){ctx.fillStyle='#eebd92';ctx.beginPath();ctx.moveTo(x,y-sc*.8);ctx.lineTo(x-sc*.35,y);ctx.lineTo(x+sc*.35,y);ctx.fill()}else if(e.kind==='barrier'){ctx.fillStyle='#edacbb';ctx.fillRect(x-sc,y-sc*.7,sc*2,sc*.7)}}
- const drawKart=(s,l,yaw,jump,col,alpha=1)=>{const rr=road(s),pos=atRoad(s,l,.05+jump),q=project(absolute(pos));if(!q)return;ctx.globalAlpha=alpha;const point=(x,y,z0)=>absolute(add(pos,add(mul(rr.T,x*Math.cos(yaw)-z0*Math.sin(yaw)),add(mul(rr.R,x*Math.sin(yaw)+z0*Math.cos(yaw)),[0,y,0]))));surface([point(-1.6,.3,-.8),point(1.6,.3,-.8),point(1.6,.7,.8),point(-1.6,.7,.8)],col);surface([point(-1.6,.65,-.8),point(1.6,.65,-.8),point(1.6,.65,.8),point(-1.6,.65,.8)],'#eef1f7');for(const x of [-1,1])for(const z0 of [-.87,.87]){const qp=project(point(x,.35,z0));if(qp){ctx.fillStyle='#3c4357';ctx.beginPath();ctx.ellipse(qp[0],qp[1],q[3]*.24,q[3]*.34,0,0,TAU);ctx.fill()}}const head=project(point(-.3,1.6,0));if(head){ctx.fillStyle='#f3d2be';ctx.beginPath();ctx.arc(head[0],head[1],q[3]*.33,0,TAU);ctx.fill();ctx.fillStyle='#a9abe4';ctx.beginPath();ctx.ellipse(head[0],head[1]-q[3]*.18,q[3]*.36,q[3]*.20,0,Math.PI,TAU);ctx.fill()}ctx.globalAlpha=1};
+ const karts=[],paintKart=(s,l,yaw,jump,col,alpha=1,{braking=false,steer=0}={},pos0=null,q0=null)=>{
+  const rr=road(s),jh=Number.isFinite(jump)?jump:0,yw=Number.isFinite(yaw)?yaw:0,pos=pos0||atRoad(s,l,.05+jh),q=q0||project(absolute(pos));
+  if(!q)return;
+  if(alpha>=.9){
+   const air=Math.max(0,jh),qs=project(absolute(atRoad(s,l,.055)));
+   if(qs){const shrink=1/(1+air*.38);ctx.globalAlpha=alpha*(.34/(1+air*.75));ctx.fillStyle='#273145';ctx.beginPath();ctx.ellipse(qs[0],qs[1],Math.max(.5,qs[3]*1.38*shrink),Math.max(.25,qs[3]*.54*shrink),0,0,TAU);ctx.fill()}
+  }
+  ctx.globalAlpha=alpha;
+  const st=Math.max(-1,Math.min(1,Number(steer)||0)),roll=-st*.085,cy=Math.cos(yw),sy=Math.sin(yw);
+  const point=(x,y,z0,tilt=1)=>{const ang=roll*tilt,cr=Math.cos(ang),sr=Math.sin(ang),dy=y-.35,zr=z0*cr-dy*sr,yr=.35+z0*sr+dy*cr;return absolute(add(pos,add(mul(rr.T,x*cy-zr*sy),add(mul(rr.R,x*sy+zr*cy),[0,yr,0]))))};
+  const rearFacing=dot(sub(eye,absolute(pos)),add(mul(rr.T,cy),mul(rr.R,sy)))<=0;
+  const paintTail=()=>{
+   surface([point(-1.61,.32,-.76),point(-1.61,.32,.76),point(-1.61,.64,.76),point(-1.61,.64,-.76)],col);
+   for(const side of [-1,1]){
+    const z0=Math.min(side*.36,side*.68),z1=Math.max(side*.36,side*.68);
+    if(braking){const g=project(point(-1.63,.51,side*.52));if(g){ctx.globalAlpha=alpha*.32;ctx.fillStyle='#ff2e55';ctx.beginPath();ctx.ellipse(g[0],g[1],Math.max(.4,g[3]*.26),Math.max(.25,g[3]*.16),0,0,TAU);ctx.fill();ctx.globalAlpha=alpha}}
+    surface([point(-1.63,.44,z0),point(-1.63,.44,z1),point(-1.63,.58,z1),point(-1.63,.58,z0)],braking?'#ff2e55':'#9e526b');
+    if(braking){const c0=Math.min(side*.43,side*.61),c1=Math.max(side*.43,side*.61);surface([point(-1.64,.48,c0),point(-1.64,.48,c1),point(-1.64,.54,c1),point(-1.64,.54,c0)],'#ffd8e1')}
+   }
+  };
+  if(!rearFacing)paintTail();
+  surface([point(-1.6,.3,-.8),point(1.6,.3,-.8),point(1.6,.7,.8),point(-1.6,.7,.8)],col);
+  surface([point(-1.6,.65,-.8),point(1.6,.65,-.8),point(1.6,.65,.8),point(-1.6,.65,.8)],'#eef1f7');
+  if(rearFacing)paintTail();
+  for(const x of [-1,1])for(const z0 of [-.87,.87]){const qp=project(point(x,.35,z0,0));if(qp){ctx.fillStyle='#3c4357';ctx.beginPath();ctx.ellipse(qp[0],qp[1],q[3]*.24,q[3]*.34,0,0,TAU);ctx.fill()}}
+  const head=project(point(-.3,1.6,0,.6));if(head){ctx.fillStyle='#f3d2be';ctx.beginPath();ctx.arc(head[0],head[1],q[3]*.33,0,TAU);ctx.fill();ctx.fillStyle='#a9abe4';ctx.beginPath();ctx.ellipse(head[0],head[1]-q[3]*.18,q[3]*.36,q[3]*.20,0,Math.PI,TAU);ctx.fill()}
+  ctx.globalAlpha=1;
+ };
+ const drawKart=(s,l,yaw,jump,col,alpha=1,opts={})=>{const jh=Number.isFinite(jump)?jump:0,pos=atRoad(s,l,.05+jh),q=project(absolute(pos));if(q)karts.push({depth:q[2],draw:()=>paintKart(s,l,yaw,jh,col,alpha,opts,pos,q)})};
  if(settings.line&&state==='running')for(let i=8;i>=0;i--){const s=player.s+12+i*9,r=road(s),l=clamp(r.curv*80,-2.1,2.1),p=(ds,dl)=>absolute(atRoad(s+ds,l+dl,.09));surface([p(-.6,-.4),p(.3,0),p(-.6,.4),p(-.2,0)],routeArrowNeedsBrake(r.curv,player.speed)?'#f0b7c3':'#a5dbe6')}
  if(ghostPose&&state==='running')drawKart(ghostPose.s,ghostPose.l,ghostPose.yaw,ghostPose.jump,'#b8e9e6',.35)
- if(typeof raceBots!=='undefined')for(const bot of raceBots)drawKart(bot.s,bot.l,bot.yaw||0,0,bot.color);
- if(typeof net!=='undefined'&&net.room)for(const peer of net.peers.values())if(peer.position)drawKart(peer.position.s,peer.position.l,peer.position.yaw,peer.position.jump, '#eab5ce');
- if(player.mini>0||player.nitroTime>0||player.pad>0){const rr=road(player.s),p=project(absolute(atRoad(player.s-2,player.l,.4+player.jump)));if(p){ctx.fillStyle=player.nitroTime>0?'#bcb2ff99':'#95edff99';ctx.beginPath();ctx.ellipse(p[0],p[1],p[3]*.7,p[3]*.45,0,0,TAU);ctx.fill()}}
- drawKart(player.s,player.l,player.yaw,player.jump,typeof profile!=='undefined'?profile.paint:'#8ccde4');
+ if(typeof raceBots!=='undefined')for(const bot of raceBots)drawKart(bot.s,bot.l,bot.yaw||0,bot.jump||0,bot.color,1,{braking:Boolean(bot.braking),steer:bot.roadSteer||0});
+ if(typeof net!=='undefined'&&net.room)for(const peer of net.peers.values())if(peer.position)drawKart(peer.position.s,peer.position.l,peer.position.yaw,peer.position.jump,'#eab5ce',1,{braking:Boolean(peer.position.braking),steer:peer.position.steer||0});
+ if(player.mini>0||player.nitroTime>0||player.pad>0){const p=project(absolute(atRoad(player.s-2,player.l,.4+(Number.isFinite(player.jump)?player.jump:0))));if(p)karts.push({depth:p[2],draw:()=>{ctx.fillStyle=player.nitroTime>0?'#bcb2ff99':'#95edff99';ctx.beginPath();ctx.ellipse(p[0],p[1],p[3]*.7,p[3]*.45,0,0,TAU);ctx.fill()}})}
+ drawKart(player.s,player.l,player.yaw,player.jump,typeof profile!=='undefined'?profile.paint:'#8ccde4',1,{braking:typeof input!=='undefined'&&Boolean(input?.brake)&&state==='running',steer:typeof steering!=='undefined'?steering:0});
+ karts.sort((a,b)=>b.depth-a.depth);
+ for(const k of karts)k.draw();
 }
