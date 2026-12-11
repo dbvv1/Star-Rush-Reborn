@@ -9,6 +9,8 @@ const REQUIRED_RUNTIME_KEYS = [
   'concrete-albedo', 'concrete-normal', 'concrete-orm',
   'rock-albedo', 'rock-normal', 'rock-orm',
   'turf-albedo', 'turf-normal', 'turf-orm',
+  'cliff-albedo', 'cliff-normal', 'cliff-orm',
+  'foliage-albedo', 'foliage-normal', 'foliage-orm',
   'water-normal', 'golden-coast-sky', 'golden-coast-env',
 ];
 
@@ -26,8 +28,8 @@ function verifyAssetContainer(bytes, mime, file) {
     if (!['VP8 ', 'VP8L', 'VP8X'].includes(chunk)) {
       throw new Error('Unsupported PBR WebP chunk (' + chunk + '): ' + file);
     }
-    if ((file.endsWith('-normal.webp') || file.endsWith('-orm.webp') || file === 'water-normal.webp') && chunk !== 'VP8L') {
-      throw new Error('Normal/ORM linear data map must use lossless VP8L: ' + file);
+    if ((file.endsWith('-normal.webp') || file.endsWith('-orm.webp') || file === 'water-normal.webp' || file === 'foliage-albedo.webp') && chunk !== 'VP8L') {
+      throw new Error('Normal/ORM/RGBA-cutout map must use lossless VP8L: ' + file);
     }
   } else if (mime === 'image/vnd.radiance') {
     if (bytes.length < 32 || bytes.toString('ascii', 0, 11) !== '#?RADIANCE\n') {
@@ -95,6 +97,8 @@ export function loadPbrCoastAssets(directory = 'assets/pbr-coast') {
         concrete: matPack('concrete'),
         rock: matPack('rock'),
         turf: matPack('turf'),
+        cliff: matPack('cliff'),
+        foliage: matPack('foliage'),
       },
     },
     webpAssets,

@@ -707,7 +707,7 @@ def read_uv0(gltf: dict, bbuf: bytes, prim: dict, vcnt: int) -> np.ndarray | Non
     return uv
 
 
-def extract_polyhaven_rock(gltf_path: Path, bin_path: Path, grid_res: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
+def extract_polyhaven_rock(gltf_path: Path, bin_path: Path, grid_res: int, atlas_band: str | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
     gltf = json.loads(gltf_path.read_text("utf-8"))
     bbuf = bin_path.read_bytes()
     prim = gltf["meshes"][0]["primitives"][0]
@@ -727,11 +727,103 @@ def extract_polyhaven_rock(gltf_path: Path, bin_path: Path, grid_res: int) -> tu
 
     # Assign natural height + slope rock strata vertex palette (sunlit crest / mid cliff / basal wave-cut)
     pal = np.where((ny > 0.62) & (nrm[:, 1] > 0.45), 13, np.where(ny < 0.22, 15, 14)).astype(np.uint8)
-    return decimate_crease_aware(npos, nrm, pal, idx, grid_res=grid_res, normal_res=1.5, uv=uv, uv_res=10.0)
+    dec = decimate_crease_aware(npos, nrm, pal, idx, grid_res=grid_res, normal_res=1.5, uv=uv, uv_res=14.0 if atlas_band else 10.0)
+    if atlas_band in ("top", "bottom") and len(dec) >= 5 and dec[4] is not None:
+        ouv = dec[4]
+        u_m = 0.008 + np.clip(ouv[:, 0], 0.0, 1.0) * 0.984
+        v_base = 0.508 if atlas_band == "top" else 0.008
+        v_m = v_base + np.clip(1.0 - ouv[:, 1], 0.0, 1.0) * 0.484
+        return dec[0], dec[1], dec[2], dec[3], np.column_stack([u_m, v_m]).astype(np.float32)
+    return dec
+
+
+def subsample_intact_cards(pos: np.ndarray, nrm: np.ndarray, uv: np.ndarray, idx: np.ndarray, target_tris: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Subsample whole connected botanical twig/leaf cards so UV alpha cards are never sliced or welded across seams."""
+    tris = idx.reshape((-1, 3))
+    nt = len(tris)
+    if nt <= target_tris:
+        return pos, nrm, uv, idx
+    nv = len(pos)
+    parent = np.arange(nv, dtype=np.int64)
+
+    def find_all(x: np.ndarray) -> np.ndarray:
+        while True:
+            px = parent[x]
+            ppx = parent[px]
+            if np.array_equal(px, ppx):
+                return px
+            parent[x] = ppx
+            x = ppx
+
+    for c0, c1 in ((0, 1), (1, 2), (0, 2)):
+        ra = find_all(tris[:, c0])
+        rb = find_all(tris[:, c1])
+        lo = np.minimum(ra, rb)
+        hi = np.maximum(ra, rb)
+        parent[hi] = np.minimum(parent[hi], lo)
+    roots = find_all(np.arange(nv, dtype=np.int64))
+    tri_comp = roots[tris[:, 0]]
+    uniq_c = np.unique(tri_comp)
+    step = max(1, int(round(nt / max(target_tris, 1))))
+    keep_c = uniq_c[::step]
+    mask = np.isin(tri_comp, keep_c)
+    sel_tris = tris[mask].reshape(-1)
+    used = np.unique(sel_tris)
+    remap = np.full(nv, -1, dtype=np.int64)
+    remap[used] = np.arange(len(used), dtype=np.int64)
+    return pos[used], nrm[used], uv[used], remap[sel_tris]
+
+
+def build_nano_banana_bough_fan(center: tuple[float, float, float], radius: float, height: float, yaw: float, tilt: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Curved 3D crossed botanical bough fan cards mapped to Q3 (`nb-pine-bough.webp` RGBA cutout)."""
+    cx, cy, cz = center
+    pos_l, nrm_l, uv_l, idx_l = [], [], [], []
+    # 5 intersecting curved bough fans at golden-angle azimuths for lush 360-degree needle silhouette
+    for k in range(5):
+        ang = yaw + k * 1.256637 + (k % 2) * 0.18
+        ca, sa = np.cos(ang), np.sin(ang)
+        pitch = tilt + (0.26 if k % 2 == 0 else 0.42)
+        cp, sp = np.cos(pitch), np.sin(pitch)
+        base = len(pos_l)
+        # 3x2 curved card grid (4 tris per bough fan) so light wraps smoothly across the needle cluster
+        u_Steps = [(-1.0, 0.516), (0.0, 0.750), (1.0, 0.984)]
+        v_Steps = [(0.0, 0.016), (0.55, 0.255), (1.0, 0.484)]
+        for vi, (vf, tv) in enumerate(v_Steps):
+            for ui, (uf, tu) in enumerate(u_Steps):
+                lx = uf * radius * (0.45 + 0.55 * vf)
+                ly = vf * height
+                lz = -0.14 * radius * (uf * uf) + 0.10 * height * (vf * vf)
+                # Tilt outward from branch stem and rotate around Y
+                ty = ly * cp - lz * sp
+                tz = ly * sp + lz * cp
+                wx = cx + lx * ca - tz * sa
+                wy = cy + ty
+                wz = cz + lx * sa + tz * ca
+                # Smooth outward dome normal for rich canopy shading
+                nx = (lx * 0.45) * ca - (tz + 0.35) * sa
+                ny = 0.68 + 0.32 * vf
+                nz = (lx * 0.45) * sa + (tz + 0.35) * ca
+                nl = max(1e-5, float(np.hypot(np.hypot(nx, ny), nz)))
+                pos_l.append([wx, wy, wz])
+                nrm_l.append([nx / nl, ny / nl, nz / nl])
+                uv_l.append([tu, tv])
+        for r in range(2):
+            for c in range(2):
+                i0 = base + r * 3 + c
+                i1 = i0 + 1
+                i2 = i0 + 3
+                i3 = i2 + 1
+                idx_l.extend([i0, i1, i3, i0, i3, i2])
+    pos_a = np.array(pos_l, dtype=np.float32)
+    nrm_a = np.array(nrm_l, dtype=np.float32)
+    uv_a = np.array(uv_l, dtype=np.float32)
+    rel_y = (pos_a[:, 1] - pos_a[:, 1].min()) / max(1e-4, float(pos_a[:, 1].max() - pos_a[:, 1].min()))
+    pal_a = np.where(rel_y > 0.55, 16, 17).astype(np.uint8)
+    return pos_a, nrm_a, pal_a, np.array(idx_l, dtype=np.int64), uv_a
 
 
 def extract_polyhaven_pine_tree(gltf_path: Path, bin_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
-    """Compile Poly Haven CC0 `pine_sapling_small` (all 3 scanned pine sub-trees composed into a rich 5.4m coastal black pine!)."""
+    """Compile Poly Haven CC0 `pine_sapling_small` + Nano Banana RGBA bough fans with 100% intact botanical UV cards."""
     gltf = json.loads(gltf_path.read_text("utf-8"))
     bbuf = bin_path.read_bytes()
     mats = [m.get("name", f"m{i}") for i, m in enumerate(gltf.get("materials", []))]
@@ -754,6 +846,8 @@ def extract_polyhaven_pine_tree(gltf_path: Path, bin_path: Path) -> tuple[np.nda
             pos = read_acc(gltf, bbuf, pr["attributes"]["POSITION"]).astype(np.float32)
             nrm = read_acc(gltf, bbuf, pr["attributes"]["NORMAL"]).astype(np.float32)
             uv = read_uv0(gltf, bbuf, pr, len(pos))
+            if uv is None:
+                uv = np.zeros((len(pos), 2), dtype=np.float32)
             idx = read_acc(gltf, bbuf, pr["indices"]).astype(np.int64)
             lx = ((pos[:, 0] - cx) / h) * s_xz
             ly = ((pos[:, 1] - pmin[1]) / h) * s_y
@@ -763,51 +857,73 @@ def extract_polyhaven_pine_tree(gltf_path: Path, bin_path: Path) -> tuple[np.nda
             rz = lx * sa + lz * ca + oz
             rnx = nrm[:, 0] * ca - nrm[:, 2] * sa
             rnz = nrm[:, 0] * sa + nrm[:, 2] * ca
+            wpos = np.column_stack([rx, ry, rz]).astype(np.float32)
+            wnrm = np.column_stack([rnx, nrm[:, 1], rnz]).astype(np.float32)
             if "bark" in mat_name:
-                pal = np.full(len(pos), 19, dtype=np.uint8)
-                parts.append((np.column_stack([rx, ry, rz]).astype(np.float32), np.column_stack([rnx, nrm[:, 1], rnz]).astype(np.float32), pal, idx, uv))
+                # Map bark UVs cleanly into Q0 (top-left of foliage-albedo.webp: u in [0.012, 0.488], v in [0.512, 0.988])
+                bu = 0.012 + np.mod(uv[:, 0], 1.0) * 0.476
+                bv = 0.512 + (1.0 - np.mod(uv[:, 1], 1.0)) * 0.476
+                pal = np.full(len(wpos), 19, dtype=np.uint8)
+                parts.append((wpos, wnrm, pal, idx, np.column_stack([bu, bv]).astype(np.float32)))
             else:
-                tri = idx.reshape((-1, 3))[::6].reshape(-1)
-                used = np.unique(tri)
-                remap = np.full(len(pos), -1, dtype=np.int64)
-                remap[used] = np.arange(len(used))
-                sp = np.column_stack([rx, ry, rz])[used].astype(np.float32)
-                sn = np.column_stack([rnx, nrm[:, 1], rnz])[used].astype(np.float32)
-                suv = uv[used].astype(np.float32) if uv is not None else None
+                sp, sn, suv, sidx = subsample_intact_cards(wpos, wnrm, uv, idx, target_tris=820)
+                tu = 0.512 + np.clip(suv[:, 0], 0.0, 1.0) * 0.476
+                tv = 0.512 + (1.0 - np.clip(suv[:, 1], 0.0, 1.0)) * 0.476
                 rel_y = (sp[:, 1] - sp[:, 1].min()) / max(1e-4, float(sp[:, 1].max() - sp[:, 1].min()))
-                pal = np.where((rel_y > 0.62) & (sn[:, 1] > 0.15), 16, np.where(rel_y > 0.28, 17, 18)).astype(np.uint8)
-                parts.append((sp, sn, pal, remap[tri], suv))
-    mp = merge_parts(parts)
-    return decimate_crease_aware(mp[0], mp[1], mp[2], mp[3], grid_res=34, normal_res=1.2, uv=None)
+                pal = np.where((rel_y > 0.58) & (sn[:, 1] > 0.10), 16, np.where(rel_y > 0.25, 17, 18)).astype(np.uint8)
+                parts.append((sp, sn, pal, sidx, np.column_stack([tu, tv]).astype(np.float32)))
+    # Layer 11 wind-swept Japanese coastal black pine bough fans (Q3: Gemini 3 Nano Banana native RGBA needle clusters)
+    crown_pads = [
+        ((0.0, 2.15, 0.0), 0.96, 0.92, 0.2, 0.18),
+        ((-0.62, 2.38, 0.28), 0.92, 0.88, 1.3, 0.24),
+        ((0.58, 2.52, -0.26), 0.92, 0.88, 2.5, 0.22),
+        ((-0.36, 2.96, -0.38), 0.88, 0.84, 3.7, 0.20),
+        ((0.44, 3.12, 0.34), 0.86, 0.82, 4.9, 0.20),
+        ((-0.52, 3.45, 0.16), 0.82, 0.78, 0.8, 0.16),
+        ((0.36, 3.62, -0.22), 0.80, 0.76, 2.1, 0.16),
+        ((0.0, 3.88, 0.05), 0.78, 0.74, 3.4, 0.12),
+        ((-0.22, 4.18, -0.10), 0.68, 0.66, 4.6, 0.10),
+        ((0.18, 4.32, 0.08), 0.64, 0.62, 5.8, 0.08),
+    ]
+    for center, rad, hgt, cyaw, ctilt in crown_pads:
+        parts.append(build_nano_banana_bough_fan(center, rad, hgt, cyaw, ctilt))
+    return merge_parts(parts)
 
 
-def extract_polyhaven_shrub(gltf_path: Path, bin_path: Path, target_h: float = 0.68, grid_res: int = 18) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
+def extract_polyhaven_shrub(gltf_path: Path, bin_path: Path, target_h: float = 0.68, target_tris: int = 4200) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
+    """Compile Poly Haven CC0 botanical shrubs mapped to Q2 (`foliage-albedo.webp` bottom-left RGBA cutout) with zero UV welding."""
     gltf = json.loads(gltf_path.read_text("utf-8"))
     bbuf = bin_path.read_bytes()
     parts = []
-    offsets = [(0.0, 0.0, 0.0, 0.0), (-0.24, -0.02, 0.16, 1.3), (0.22, -0.02, -0.14, 2.5), (0.04, 0.02, 0.22, 4.0)]
-    for mi, m in enumerate(gltf["meshes"][:4]):
+    offsets = [(0.0, 0.0, 0.0, 0.0), (-0.22, -0.02, 0.15, 1.6), (0.20, -0.02, -0.14, 3.3)]
+    use_meshes = gltf["meshes"][:2] if target_tris < 3000 else gltf["meshes"][:3]
+    per_mesh_tris = max(600, target_tris // max(1, len(use_meshes)))
+    for mi, m in enumerate(use_meshes):
         prim = m["primitives"][0]
         pos = read_acc(gltf, bbuf, prim["attributes"]["POSITION"]).astype(np.float32)
         nrm = read_acc(gltf, bbuf, prim["attributes"]["NORMAL"]).astype(np.float32)
         uv = read_uv0(gltf, bbuf, prim, len(pos))
+        if uv is None:
+            uv = np.zeros((len(pos), 2), dtype=np.float32)
         idx = read_acc(gltf, bbuf, prim["indices"]).astype(np.int64)
-        pmin, pmax = pos.min(axis=0), pos.max(axis=0)
+        sp, sn, suv, sidx = subsample_intact_cards(pos, nrm, uv, idx, target_tris=per_mesh_tris)
+        pmin, pmax = sp.min(axis=0), sp.max(axis=0)
         h = max(1e-4, float(pmax[1] - pmin[1]))
         sc = target_h / h
-        pos = (pos - np.array([0.5 * (pmin[0] + pmax[0]), pmin[1], 0.5 * (pmin[2] + pmax[2])], dtype=np.float32)) * sc
+        sp = (sp - np.array([0.5 * (pmin[0] + pmax[0]), pmin[1], 0.5 * (pmin[2] + pmax[2])], dtype=np.float32)) * sc
         ox, oy, oz, yaw = offsets[mi % len(offsets)]
         ca, sa = np.cos(yaw), np.sin(yaw)
-        rx = pos[:, 0] * ca - pos[:, 2] * sa + ox
-        ry = pos[:, 1] + oy
-        rz = pos[:, 0] * sa + pos[:, 2] * ca + oz
-        rnx = nrm[:, 0] * ca - nrm[:, 2] * sa
-        rnz = nrm[:, 0] * sa + nrm[:, 2] * ca
+        rx = sp[:, 0] * ca - sp[:, 2] * sa + ox
+        ry = sp[:, 1] + oy
+        rz = sp[:, 0] * sa + sp[:, 2] * ca + oz
+        rnx = sn[:, 0] * ca - sn[:, 2] * sa
+        rnz = sn[:, 0] * sa + sn[:, 2] * ca
         rel_y = (ry - ry.min()) / max(1e-4, float(ry.max() - ry.min()))
-        pal = np.where(rel_y > 0.66, 16, np.where(rel_y > 0.30, 17, 18)).astype(np.uint8)
-        parts.append((np.column_stack([rx, ry, rz]).astype(np.float32), np.column_stack([rnx, nrm[:, 1], rnz]).astype(np.float32), pal, idx, uv))
-    mp = merge_parts(parts)
-    return decimate_crease_aware(mp[0], mp[1], mp[2], mp[3], grid_res=grid_res, normal_res=1.2, uv=None)
+        pal = np.where(rel_y > 0.62, 16, np.where(rel_y > 0.28, 17, 18)).astype(np.uint8)
+        qu = 0.012 + np.clip(suv[:, 0], 0.0, 1.0) * 0.476
+        qv = 0.012 + (1.0 - np.clip(suv[:, 1], 0.0, 1.0)) * 0.476
+        parts.append((np.column_stack([rx, ry, rz]).astype(np.float32), np.column_stack([rnx, sn[:, 1], rnz]).astype(np.float32), pal, sidx, np.column_stack([qu, qv]).astype(np.float32)))
+    return merge_parts(parts)
 
 
 def oct_encode_normals(nrm: np.ndarray) -> np.ndarray:
@@ -908,11 +1024,11 @@ def main() -> None:
     meshes = extract_car_meshes(car_gltf, car_bin)
     meshes["rock_09"] = extract_polyhaven_rock(r09_gltf, r09_bin, grid_res=24)
     meshes["rock_face_01"] = extract_polyhaven_rock(rf1_gltf, rf1_bin, grid_res=26)
-    meshes["coastal_cliff_01"] = extract_polyhaven_rock(cc1_gltf, cc1_bin, grid_res=18)
-    meshes["rock_cliff_02"] = extract_polyhaven_rock(nc1_gltf, nc1_bin, grid_res=20)
+    meshes["coastal_cliff_01"] = extract_polyhaven_rock(cc1_gltf, cc1_bin, grid_res=18, atlas_band="top")
+    meshes["rock_cliff_02"] = extract_polyhaven_rock(nc1_gltf, nc1_bin, grid_res=20, atlas_band="bottom")
     meshes["pine_tree_cc0"] = extract_polyhaven_pine_tree(ps_gltf, ps_bin)
-    meshes["shrub_02"] = extract_polyhaven_shrub(sh2_gltf, sh2_bin, target_h=0.92, grid_res=10)
-    meshes["shrub_03"] = extract_polyhaven_shrub(sh3_gltf, sh3_bin, target_h=0.62, grid_res=15)
+    meshes["shrub_02"] = extract_polyhaven_shrub(sh2_gltf, sh2_bin, target_h=0.92, target_tris=4200)
+    meshes["shrub_03"] = extract_polyhaven_shrub(sh3_gltf, sh3_bin, target_h=0.62, target_tris=2100)
 
     packed, mesh_meta = pack_aaam_binary(meshes)
     out_bin = ROOT / "aaa-meshes.bin"

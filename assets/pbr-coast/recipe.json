@@ -1,5 +1,5 @@
 {
-  "pipeline": "gemini-3-nano-banana-a1dbv-wave-aaa1-hdr-v3",
+  "pipeline": "gemini-3-nano-banana-a1dbv-wave-aaa4-r7",
   "license": "CC0-1.0",
   "resolution": [
     512,
@@ -48,7 +48,10 @@
       "file": "source/nb-asphalt.webp",
       "sha256": "d3d69c6a3edc7fd9ecd775e1850d4501dbecabf90ed71635d73943b94566307f",
       "generator": "Gemini 3 Nano Banana (native 2K 1:1 -> watermark-cropped toroidal C1 master)",
-      "normalOrmResolution": [512, 512],
+      "normalOrmResolution": [
+        512,
+        512
+      ],
       "yMin": 0.026,
       "yMax": 0.102,
       "normalStrength": 0.34,
@@ -100,6 +103,44 @@
       ],
       "aoStrength": 0.44,
       "webpQuality": 84
+    },
+    "cliff": {
+      "albedoFile": "source/ph-cliff-albedo.webp",
+      "albedoSha256": "7d066fea6e715214c1ac83fd4eff7cf2db58d4fa5a5e4128fba2c077677fb117",
+      "normalFile": "source/ph-cliff-normal.webp",
+      "normalSha256": "ad5e2c9f0a67e1e35bc3ce5e25c4a5d7faaa1cd8927e1c4ea708a70333b5ed8f",
+      "ormFile": "source/ph-cliff-orm.webp",
+      "ormSha256": "7984b56f139f5e02de6afe63ac3da801126cacecb714db3f342c36a4a86ee56a",
+      "resolution": [
+        512,
+        512
+      ],
+      "normalOrmResolution": [
+        256,
+        256
+      ],
+      "license": "CC0-1.0",
+      "generator": "Poly Haven CC0 1.0 baked photogrammetry 2-band cliff atlas (coastal_cliff_01 + namaqualand_cliff_01, 2-LSB lossless VP8L Normal/ORM)"
+    },
+    "foliage": {
+      "albedoFile": "source/nb-foliage-albedo.webp",
+      "albedoSha256": "ab142dd629aff1c9ea2550b78d3c3a2bcbbda291e2c457c5f50a08cbd6352ca2",
+      "normalFile": "source/nb-foliage-normal.webp",
+      "normalSha256": "1e64a9fd12825df094f98ffdbe51c61987ff26f96f3b985426e293fa3334969e",
+      "ormFile": "source/nb-foliage-orm.webp",
+      "ormSha256": "5dc26911e44d8ea91e89d280120ee77ed7d5d823820344f46e40606e59b71d91",
+      "nanoBananaBoughFile": "source/nb-pine-bough.webp",
+      "nanoBananaBoughSha256": "3d2c3af4e9e709242fdbfb0f40e6b4f26bc7f9edaa3ba8cd2a3c4fa4dfa8d0e1",
+      "resolution": [
+        512,
+        512
+      ],
+      "normalOrmResolution": [
+        256,
+        256
+      ],
+      "license": "CC0-1.0",
+      "generator": "2x2 RGBA VP8L botanical cutout atlas: Poly Haven CC0 pine_sapling_small bark/twigs + shrub_02 leaves + Gemini 3 Nano Banana native RGBA Japanese coastal black pine bough fan"
     }
   }
 }

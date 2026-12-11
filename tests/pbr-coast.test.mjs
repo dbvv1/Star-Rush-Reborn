@@ -23,7 +23,7 @@ test('Nano Banana PBR & 32-bit Radiance .hdr IBL asset verification gate passes 
   assert.equal(assets.client.sky.height, 1024);
   assert.equal(assets.client.hdri.width, 512);
   assert.equal(assets.client.hdri.height, 256);
-  for (const mat of ['asphalt', 'concrete', 'rock', 'turf']) {
+  for (const mat of ['asphalt', 'concrete', 'rock', 'turf', 'cliff', 'foliage']) {
     assert.match(assets.client.materials[mat].albedo, /^\/assets\/pbr-coast\//);
     assert.match(assets.client.materials[mat].normal, /^\/assets\/pbr-coast\//);
     assert.match(assets.client.materials[mat].orm, /^\/assets\/pbr-coast\//);
@@ -115,8 +115,10 @@ test('AAA coast-island-v1 world replaces chibi head, floating rival cones, spher
       p.scenic('cherry1').sourceIndices.length > 0 &&
       p.scenic('cherry2').sourceIndices.length > 0 &&
       p.scenic('pine').sourceIndices.length > 0 &&
-      p.scenic('palm').sourceIndices.length > 0,
-      'Coastal black pines (including cherry2), palms, and ridge cypresses populate scenicCache with zero sphere trees'
+      p.scenic('palm').sourceIndices.length > 0 &&
+      p.scenic('cherry0').sourceUvs?.length === (p.scenic('cherry0').sourceData.length / 10) * 2 &&
+      p.scenic('pine').sourceUvs?.length === (p.scenic('pine').sourceData.length / 10) * 2,
+      'Coastal black pines (including cherry2), palms, and ridge cypresses populate scenicCache with native botanical cutout UVs and zero sphere trees'
     );
     assert.equal(p.scenic('vending').pbrRole, 'concrete', 'Roadside kiosk replaces pastel vending box with PBR concrete');
     assert.equal(p.scenic('coast-clock-tower').pbrRole, 'concrete', 'Harbor clock tower uses PBR concrete');

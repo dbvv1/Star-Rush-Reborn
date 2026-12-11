@@ -115,8 +115,29 @@ def audit() -> dict:
         raw = fp.read_bytes()
         if hashlib.sha256(raw).hexdigest() != meta["sha256"] or len(raw) != meta["bytes"]:
             issues.append(f"Fingerprint mismatch for {meta['file']}")
-        if (meta["file"].endswith("-normal.webp") or meta["file"].endswith("-orm.webp") or meta["file"] == "water-normal.webp") and raw[12:16] != b"VP8L":
-            issues.append(f"Linear data texture {meta['file']} must use lossless VP8L chunk")
+        if (meta["file"].endswith("-normal.webp") or meta["file"].endswith("-orm.webp") or meta["file"] == "water-normal.webp" or meta["file"] == "foliage-albedo.webp") and raw[12:16] != b"VP8L":
+            issues.append(f"Linear/RGBA-cutout texture {meta['file']} must use lossless VP8L chunk")
+
+    for baked in ("cliff", "foliage"):
+        if f"{baked}-albedo" in runtime:
+            im_bn = np.asarray(Image.open(ROOT / f"{baked}-normal.webp").convert("RGB"))
+            im_bo = np.asarray(Image.open(ROOT / f"{baked}-orm.webp").convert("RGB"))
+            bnx = (im_bn[..., 0].astype(np.float32) / 255.0) * 2.0 - 1.0
+            bny = (im_bn[..., 1].astype(np.float32) / 255.0) * 2.0 - 1.0
+            bnz = (im_bn[..., 2].astype(np.float32) / 255.0) * 2.0 - 1.0
+            bmag = np.sqrt(bnx * bnx + bny * bny + bnz * bnz)
+            bbad = float((np.abs(bmag - 1.0) > 0.14).mean())
+            if bbad > 0.02 or float(im_bn[..., 2].mean()) < 185.0:
+                issues.append(f"{baked}: baked normal unhealthy (bad_unit={bbad:.4f})")
+            if float(im_bo[..., 2].mean()) > 4.0:
+                issues.append(f"{baked}: dielectric baked ORM blue channel polluted")
+            if baked == "foliage":
+                im_fa = np.asarray(Image.open(ROOT / "foliage-albedo.webp").convert("RGBA"))
+                cutout_alpha = im_fa[:, 256:, 3]
+                cov = float((cutout_alpha > 112).mean())
+                if cov < 0.15 or cov > 0.85:
+                    issues.append(f"foliage-albedo.webp needle cutout alpha coverage {cov:.3f} outside [0.15, 0.85]")
+                metrics["foliage_cutout_coverage"] = round(cov, 3)
 
     norm_res = recipe.get("normalOrmResolution", [res_w, res_h])
     for mat in ("asphalt", "concrete", "rock", "turf"):

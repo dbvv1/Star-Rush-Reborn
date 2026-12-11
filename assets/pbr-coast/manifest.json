@@ -1,7 +1,7 @@
 {
-  "pipeline": "gemini-3-nano-banana-a1dbv-wave-aaa1-hdr-v3",
+  "pipeline": "gemini-3-nano-banana-a1dbv-wave-aaa4-r7",
   "license": "CC0-1.0",
-  "recipeSha256": "c08dc7717106bc586f68f8c0f28679584fbdf462a6621655537cbc83e7a5529b",
+  "recipeSha256": "877772f5cd12770453e00135ae439bc743a1e2f1c0855b63271d98c2acb5f722",
   "targetLook": {
     "file": "target-look.webp",
     "sha256": "9a9c36404dbc53ad024e653d72579b73737d7e779d3d12146e20d4d80209d6bf",
@@ -113,6 +113,60 @@
       "file": "turf-orm.webp",
       "sha256": "81a186869dd4a6e332229ad15e98a861639dbd2cd2acffd6f68698edf0122deb",
       "bytes": 45344,
+      "width": 256,
+      "height": 256,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "cliff-albedo": {
+      "file": "cliff-albedo.webp",
+      "sha256": "7d066fea6e715214c1ac83fd4eff7cf2db58d4fa5a5e4128fba2c077677fb117",
+      "bytes": 47506,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "srgb",
+      "mime": "image/webp"
+    },
+    "cliff-normal": {
+      "file": "cliff-normal.webp",
+      "sha256": "ad5e2c9f0a67e1e35bc3ce5e25c4a5d7faaa1cd8927e1c4ea708a70333b5ed8f",
+      "bytes": 50948,
+      "width": 256,
+      "height": 256,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "cliff-orm": {
+      "file": "cliff-orm.webp",
+      "sha256": "7984b56f139f5e02de6afe63ac3da801126cacecb714db3f342c36a4a86ee56a",
+      "bytes": 43874,
+      "width": 256,
+      "height": 256,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "foliage-albedo": {
+      "file": "foliage-albedo.webp",
+      "sha256": "ab142dd629aff1c9ea2550b78d3c3a2bcbbda291e2c457c5f50a08cbd6352ca2",
+      "bytes": 110654,
+      "width": 512,
+      "height": 512,
+      "colorSpace": "srgb-rgba",
+      "mime": "image/webp"
+    },
+    "foliage-normal": {
+      "file": "foliage-normal.webp",
+      "sha256": "1e64a9fd12825df094f98ffdbe51c61987ff26f96f3b985426e293fa3334969e",
+      "bytes": 55930,
+      "width": 256,
+      "height": 256,
+      "colorSpace": "linear",
+      "mime": "image/webp"
+    },
+    "foliage-orm": {
+      "file": "foliage-orm.webp",
+      "sha256": "5dc26911e44d8ea91e89d280120ee77ed7d5d823820344f46e40606e59b71d91",
+      "bytes": 26200,
       "width": 256,
       "height": 256,
       "colorSpace": "linear",

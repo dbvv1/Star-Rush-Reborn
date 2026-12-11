@@ -37,7 +37,7 @@ function createMockParam(initial = 0) {
   };
 }
 
-function createAudioHarness({withStereoPanner = true, withWaveShaper = true} = {}) {
+function createAudioHarness({withStereoPanner = true, withWaveShaper = true, withHrtfPanner = false} = {}) {
   const connections = [];
   class MockAudioContext {
     constructor() {
@@ -119,6 +119,29 @@ function createAudioHarness({withStereoPanner = true, withWaveShaper = true} = {
       return {
         kind: 'waveShaper',
         curve: null,
+        connect(dest) { connections.push([this, dest]); return dest; },
+      };
+    };
+  }
+  if (withHrtfPanner) {
+    MockAudioContext.prototype.createPanner = function () {
+      return {
+        kind: 'panner3d',
+        panningModel: 'equalpower',
+        distanceModel: 'inverse',
+        refDistance: 1,
+        maxDistance: 10000,
+        rolloffFactor: 1,
+        positionX: createMockParam(0),
+        positionY: createMockParam(0),
+        positionZ: createMockParam(0),
+        connect(dest) { connections.push([this, dest]); return dest; },
+      };
+    };
+    MockAudioContext.prototype.createDelay = function () {
+      return {
+        kind: 'delay',
+        delayTime: createMockParam(0),
         connect(dest) { connections.push([this, dest]); return dest; },
       };
     };
@@ -520,3 +543,36 @@ test('minimal AudioContext without createStereoPanner or createWaveShaper degrad
   assert.equal(audio.rival.gain.gain.target, 0);
   assert.equal(audio.kerb.gain.gain.target, 0);
 });
+
+test('Web Audio 3D HRTF spatial soundscape positions dual-rival Doppler, seaward Pacific surf, and cliff early reflection without NaN or clipping', () => {
+  const {audio, step} = createAudioHarness({withHrtfPanner: true});
+  assert.equal(audio.rival.panner3d?.panningModel, 'HRTF');
+  assert.equal(audio.rival2?.panner3d?.panningModel, 'HRTF');
+  assert.equal(audio.spatialCoast?.surfPan?.panningModel, 'HRTF');
+  assert.equal(audio.spatialCoast?.cliffPan?.panningModel, 'HRTF');
+
+  step(1 / 60, {
+    player: {s: 120, l: -4.2, speed: 32, vS: 32, vL: 0, yaw: 0, velocityYaw: 0, jump: 0, drifting: false},
+    input: {gas: true, brake: false},
+    raceBots: [
+      {s: 125, l: 1.4, speed: 30, vS: 30, vL: 0, yaw: 0},
+      {s: 111, l: -1.8, speed: 36, vS: 36, vL: 0, yaw: 0},
+    ],
+  });
+
+  assert.equal(audio.rival.active, true);
+  assert.equal(audio.rival2.active, true);
+  assert.ok(audio.rival.panner3d.positionX.target > 4, 'right-side rival positions at +X in 3D HRTF space');
+  assert.ok(audio.rival.panner3d.positionZ.target < -4, 'ahead rival positions at -Z in 3D HRTF space');
+  assert.ok(audio.rival2.panner3d.positionZ.target > 5, 'trailing rival positions at +Z in 3D HRTF space');
+  assert.ok(audio.rival2.doppler > 1.0, 'closing trailing rival shifts Doppler > 1.0');
+  assert.ok(audio.spatialCoast.surfGain.gain.target > 0 && audio.spatialCoast.surfGain.gain.target < 0.05);
+  assert.ok(audio.spatialCoast.cliffGain.gain.target > 0 && audio.spatialCoast.cliffGain.gain.target < 0.2);
+
+  step(1 / 60, {state: 'paused'});
+  assert.equal(audio.rival.gain.gain.target, 0);
+  assert.equal(audio.rival2.gain.gain.target, 0);
+  assert.equal(audio.spatialCoast.surfGain.gain.target, 0);
+  assert.equal(audio.spatialCoast.cliffGain.gain.target, 0);
+});
+

@@ -30,18 +30,27 @@ function longitudinalDelta(a,b){
  if(typeof raceMode!=='undefined'&&raceMode==='circuit'&&typeof CIRCUIT_LENGTH==='number'&&CIRCUIT_LENGTH>0)d-=Math.round(d/CIRCUIT_LENGTH)*CIRCUIT_LENGTH;
  return d;
 }
-function findNearestRival(){
- let best=null,bestDist=RIVAL_RANGE;const ps=player.s||0,pl=player.l||0;
+function findNearestRivals(maxCount=2){
+ const list=[];const ps=player.s||0,pl=player.l||0;
  const consider=r=>{
   if(!r||!Number.isFinite(r.s))return;
   const ds=longitudinalDelta(r.s,ps),dl=(r.l||0)-pl,dist=Math.hypot(ds,dl);
-  if(dist<bestDist){bestDist=dist;best={entity:r,ds,dl,dist}}
+  if(dist<RIVAL_RANGE)list.push({entity:r,ds,dl,dist});
  };
  if(typeof raceBots!=='undefined'&&Array.isArray(raceBots))for(const bot of raceBots)consider(bot);
  if(typeof net!=='undefined'&&net?.room&&net.peers&&typeof net.peers.values==='function'){
   for(const peer of net.peers.values())consider(peer?.position||peer?.history?.at?.(-1));
  }
- return best;
+ list.sort((a,b)=>a.dist-b.dist);
+ return list.slice(0,maxCount);
+}
+function findNearestRival(){return findNearestRivals(1)[0]||null;}
+function setPanner3dPos(p3d,x,y,z,t){
+ if(!p3d)return;
+ if(p3d.positionX)setParamTarget(p3d.positionX,x,t,.045);
+ if(p3d.positionY)setParamTarget(p3d.positionY,y,t,.045);
+ if(p3d.positionZ)setParamTarget(p3d.positionZ,z,t,.045);
+ if(!p3d.positionX&&typeof p3d.setPosition==='function')p3d.setPosition(x,y,z);
 }
 function audioInit(){if(audio)return;try{
  const ctx=new (window.AudioContext||window.webkitAudioContext)(),master=ctx.createGain(),compressor=ctx.createDynamicsCompressor();master.gain.value=sound?.48:0;master.connect(compressor);compressor.threshold.value=-18;compressor.ratio.value=4;compressor.connect(ctx.destination);
@@ -73,15 +82,46 @@ function audioInit(){if(audio)return;try{
  kerbOsc.connect(kerbOscGain);kerbOscGain.connect(kerbFilter);kerbSource.connect(kerbNoiseGain);kerbNoiseGain.connect(kerbFilter);kerbFilter.connect(kerbGain);kerbGain.connect(master);
  kerbOsc.start();kerbSource.start();
  const kerb={osc:kerbOsc,oscGain:kerbOscGain,source:kerbSource,noiseGain:kerbNoiseGain,filter:kerbFilter,gain:kerbGain};
+ const makeHrtfPanner=(refD=5.5,maxD=36,roll=1.15)=>{
+  if(typeof ctx.createPanner!=='function')return null;
+  const p=ctx.createPanner();
+  p.panningModel='HRTF';p.distanceModel='inverse';p.refDistance=refD;p.maxDistance=maxD;p.rolloffFactor=roll;
+  return p;
+ };
  const rivalOsc1=ctx.createOscillator(),rivalOsc2=ctx.createOscillator(),rivalHarmGain=ctx.createGain(),rivalFilter=ctx.createBiquadFilter(),rivalGain=ctx.createGain();
  const rivalPanner=typeof ctx.createStereoPanner==='function'?ctx.createStereoPanner():null;
+ const rivalPanner3d=makeHrtfPanner(5.5,36,1.15);
  rivalOsc1.type='sawtooth';rivalOsc1.frequency.value=90;rivalOsc2.type='triangle';rivalOsc2.frequency.value=135;rivalOsc2.detune.value=-7;
  rivalHarmGain.gain.value=.55;rivalFilter.type='lowpass';rivalFilter.frequency.value=1600;rivalGain.gain.value=0;
  rivalOsc1.connect(rivalFilter);rivalOsc2.connect(rivalHarmGain);rivalHarmGain.connect(rivalFilter);rivalFilter.connect(rivalGain);
- if(rivalPanner){if(rivalPanner.pan)rivalPanner.pan.value=0;rivalGain.connect(rivalPanner);rivalPanner.connect(master);}else rivalGain.connect(master);
+ if(rivalPanner3d){
+  rivalGain.connect(rivalPanner3d);
+  if(rivalPanner){if(rivalPanner.pan)rivalPanner.pan.value=0;rivalPanner3d.connect(rivalPanner);rivalPanner.connect(master);}
+  else rivalPanner3d.connect(master);
+ }else if(rivalPanner){if(rivalPanner.pan)rivalPanner.pan.value=0;rivalGain.connect(rivalPanner);rivalPanner.connect(master);}else rivalGain.connect(master);
  rivalOsc1.start();rivalOsc2.start();
- const rival={osc1:rivalOsc1,osc2:rivalOsc2,harmGain:rivalHarmGain,filter:rivalFilter,gain:rivalGain,panner:rivalPanner,pan:0,doppler:1,distance:Infinity,gear:0,active:false};
- audio={ctx,master,engine1,engine2,engine3,gearWhine,harmGain,whineGain,sub,engineGain,engineFilter,synthGain,subGain,noise,wind,windShear,tire,tireEdge,kerb,rival,turbo,oldSpeed:0,oldBoost:false,gear:0,rpm:50,steadyRpm:50,load:0,upshiftTimer:0,blipTimer:0,overrun:0,burble:0,gripEdge:0,slipScrub:0,lastTime:null,
+ const rival={osc1:rivalOsc1,osc2:rivalOsc2,harmGain:rivalHarmGain,filter:rivalFilter,gain:rivalGain,panner:rivalPanner,panner3d:rivalPanner3d,pan:0,doppler:1,distance:Infinity,gear:0,active:false};
+ let rival2=null,spatialCoast=null;
+ if(typeof ctx.createPanner==='function'){
+  const r2o1=ctx.createOscillator(),r2o2=ctx.createOscillator(),r2hg=ctx.createGain(),r2f=ctx.createBiquadFilter(),r2g=ctx.createGain(),r2p=makeHrtfPanner(5.5,36,1.2);
+  r2o1.type='sawtooth';r2o1.frequency.value=88;r2o2.type='triangle';r2o2.frequency.value=132;r2o2.detune.value=6;
+  r2hg.gain.value=.5;r2f.type='lowpass';r2f.frequency.value=1500;r2g.gain.value=0;
+  r2o1.connect(r2f);r2o2.connect(r2hg);r2hg.connect(r2f);r2f.connect(r2g);r2g.connect(r2p);r2p.connect(master);
+  r2o1.start();r2o2.start();
+  rival2={osc1:r2o1,osc2:r2o2,filter:r2f,gain:r2g,panner3d:r2p,doppler:1,distance:Infinity,gear:0,active:false};
+  const surfSrc=ctx.createBufferSource(),surfFlt=ctx.createBiquadFilter(),surfGain=ctx.createGain(),surfPan=makeHrtfPanner(12,90,.85);
+  surfSrc.buffer=noise;surfSrc.loop=true;surfFlt.type='lowpass';surfFlt.frequency.value=185;surfGain.gain.value=0;
+  surfSrc.connect(surfFlt);surfFlt.connect(surfGain);surfGain.connect(surfPan);surfPan.connect(master);surfSrc.start();
+  let cliffGain=null,cliffPan=null,cliffFlt=null;
+  if(typeof ctx.createDelay==='function'){
+   const dly=ctx.createDelay(.1);dly.delayTime.value=.028;
+   cliffFlt=ctx.createBiquadFilter();cliffFlt.type='bandpass';cliffFlt.frequency.value=920;cliffFlt.Q.value=1.35;
+   cliffGain=ctx.createGain();cliffGain.gain.value=0;cliffPan=makeHrtfPanner(6,42,1.25);
+   engineStage.connect(dly);dly.connect(cliffFlt);cliffFlt.connect(cliffGain);cliffGain.connect(cliffPan);cliffPan.connect(master);
+  }
+  spatialCoast={surfSrc,surfFlt,surfGain,surfPan,cliffFlt,cliffGain,cliffPan};
+ }
+ audio={ctx,master,engine1,engine2,engine3,gearWhine,harmGain,whineGain,sub,engineGain,engineFilter,synthGain,subGain,noise,wind,windShear,tire,tireEdge,kerb,rival,rival2,spatialCoast,turbo,oldSpeed:0,oldBoost:false,gear:0,rpm:50,steadyRpm:50,load:0,upshiftTimer:0,blipTimer:0,overrun:0,burble:0,gripEdge:0,slipScrub:0,lastTime:null,
   windShearLevel:0,bumpStopCount:0,bumpStopCooldown:0,compressed:false,oldJump:0,airbornePeak:0};
  if(typeof drivingAudioConfig!=='undefined'&&drivingAudioConfig.profile==='sample-v1'){audio.driving=createDrivingAudioProfile(ctx,master,engineFilter,drivingAudioConfig.urls);void audio.driving.load();}
  if(Object.keys(railImpactUrls).length){audio.rail=createRailImpactPlayer(ctx,master,railImpactUrls);void audio.rail.load();}
@@ -190,7 +230,8 @@ function updateAudio(){if(!audio)return;const a=audio,t=a.ctx.currentTime||0,raw
   }else a.kerb.gain.gain.setTargetAtTime(0,t,.025);
  }
  if(a.rival){
-  const nearest=audible?findNearestRival():null;
+  const rivals=audible?findNearestRivals(2):[];
+  const nearest=rivals[0]||null;
   if(nearest){
    const [pvS,pvL]=entityVelocity(player),[rvS,rvL]=entityVelocity(nearest.entity);
    const dvS=rvS-pvS,dvL=rvL-pvL,rSpeed=Math.hypot(rvS,rvL);
@@ -211,9 +252,52 @@ function updateAudio(){if(!audio)return;const a=audio,t=a.ctx.currentTime||0,raw
    a.rival.filter.frequency.setTargetAtTime((1800+rSpeed*26)*doppler*(.45+.55*invSq),t,.06);
    a.rival.gain.gain.setTargetAtTime(rivalVol,t,.05);
    if(a.rival.panner)setParamTarget(a.rival.panner.pan,a.rival.pan,t,.05);
+   setPanner3dPos(a.rival.panner3d,relRight,.15,-relForward,t);
   }else{
    a.rival.active=false;a.rival.distance=Infinity;a.rival.doppler=1;
    a.rival.gain.gain.setTargetAtTime(0,t,.06);
+  }
+  if(a.rival2){
+   const second=rivals[1]||null;
+   if(second){
+    const [pvS,pvL]=entityVelocity(player),[rvS,rvL]=entityVelocity(second.entity);
+    const dvS=rvS-pvS,dvL=rvL-pvL,rSpeed=Math.hypot(rvS,rvL);
+    const vRel=(second.ds*dvS+second.dl*dvL)/Math.hypot(second.ds,second.dl,.8);
+    const doppler=Math.max(.78,Math.min(1.28,SOUND_SPEED/Math.max(120,SOUND_SPEED+vRel)));
+    const pyaw=player.yaw||0,cy=Math.cos(pyaw),sy=Math.sin(pyaw);
+    const relForward=second.ds*cy+second.dl*sy,relRight=-second.ds*sy+second.dl*cy;
+    const invSq=12.25/(12.25+second.dist*second.dist),edge=Math.max(0,1-(second.dist/RIVAL_RANGE)*(second.dist/RIVAL_RANGE));
+    const rivalGear=selectVirtualGear(rSpeed,a.rival2.gear||0);a.rival2.gear=rivalGear;
+    const fShifted=(56+(gearSteadyRpm(rSpeed,rivalGear,true)-48)*1.04)*doppler;
+    a.rival2.doppler=doppler;a.rival2.distance=second.dist;a.rival2.active=true;
+    a.rival2.osc1.frequency.setTargetAtTime(fShifted,t,.04);
+    a.rival2.osc2.frequency.setTargetAtTime(fShifted*1.5,t,.05);
+    a.rival2.filter.frequency.setTargetAtTime((1720+rSpeed*24)*doppler*(.45+.55*invSq),t,.06);
+    a.rival2.gain.gain.setTargetAtTime(.052*invSq*edge*edge,t,.05);
+    setPanner3dPos(a.rival2.panner3d,relRight,.15,-relForward,t);
+   }else{
+    a.rival2.active=false;a.rival2.distance=Infinity;a.rival2.doppler=1;
+    a.rival2.gain.gain.setTargetAtTime(0,t,.06);
+   }
+  }
+ }
+ if(a.spatialCoast){
+  const onCoastRoad=audible&&(typeof roadDriving==='undefined'||roadDriving)&&(typeof activeTrackId==='undefined'||activeTrackId==='coast-reborn');
+  if(onCoastRoad){
+   const pyaw=player.yaw||0,cy=Math.cos(pyaw),sy=Math.sin(pyaw),lat=player.l||0;
+   const surfSwell=.64+.36*Math.sin(gt*.42+Math.cos(gt*.19)*1.4);
+   const seaProximity=Math.max(.25,Math.min(1,(lat+7)/14));
+   setPanner3dPos(a.spatialCoast.surfPan,14*cy+3*sy,-1.2,-14*sy+3*cy,t);
+   a.spatialCoast.surfFlt.frequency.setTargetAtTime(140+surfSwell*115+speed*1.6,t,.12);
+   a.spatialCoast.surfGain.gain.setTargetAtTime(.018*seaProximity*(.68+.32*surfSwell),t,.12);
+   if(a.spatialCoast.cliffGain){
+    const cliffProx=Math.max(0,1-Math.max(0,lat+6.8)/9.5);
+    setPanner3dPos(a.spatialCoast.cliffPan,-8.5*cy-1.5*sy,1.6,8.5*sy-1.5*cy,t);
+    a.spatialCoast.cliffGain.gain.setTargetAtTime((.045+.095*cliffProx)*(volume>0?1:0),t,.08);
+   }
+  }else{
+   a.spatialCoast.surfGain.gain.setTargetAtTime(0,t,.06);
+   if(a.spatialCoast.cliffGain)a.spatialCoast.cliffGain.gain.setTargetAtTime(0,t,.06);
   }
  }
  a.turbo.gain.gain.setTargetAtTime(running?(player.boostBlend||0)*.075:0,t,.10);a.turbo.filter.frequency.setTargetAtTime(1600+(player.boostBlend||0)*2400,t,.12);

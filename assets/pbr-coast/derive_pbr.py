@@ -536,6 +536,19 @@ def derive_sky_and_hdri(cfg: dict, sky_size: tuple[int, int], hdri_size: tuple[i
     return sky_out, hdr_out
 
 
+def derive_prebaked_atlas(name: str, cfg: dict) -> dict[str, Path]:
+    outs: dict[str, Path] = {}
+    for ch, key in (("albedo", "albedoFile"), ("normal", "normalFile"), ("orm", "ormFile")):
+        src = ROOT / cfg[key]
+        raw = src.read_bytes()
+        if sha256_bytes(raw) != cfg[f"{ch}Sha256"]:
+            raise ValueError(f"{name} {ch} source SHA-256 mismatch")
+        dst = ROOT / f"{name}-{ch}.webp"
+        dst.write_bytes(raw)
+        outs[ch] = dst
+    return outs
+
+
 def derive_target_look(cfg: dict, size: tuple[int, int]) -> Path:
     src_path = ROOT / cfg["file"]
     if sha256_bytes(src_path.read_bytes()) != cfg["sha256"]:
@@ -569,6 +582,26 @@ def main() -> None:
                 "width": ch_size[0],
                 "height": ch_size[1],
                 "colorSpace": "srgb" if ch == "albedo" else "linear",
+                "mime": "image/webp",
+            }
+
+    for atlas_name in ("cliff", "foliage"):
+        if atlas_name not in recipe["sources"]:
+            continue
+        acfg = recipe["sources"][atlas_name]
+        a_outs = derive_prebaked_atlas(atlas_name, acfg)
+        a_size = tuple(acfg.get("resolution", size))
+        a_norm = tuple(acfg.get("normalOrmResolution", norm_size))
+        for ch, p in a_outs.items():
+            b = p.read_bytes()
+            ch_size = a_size if ch == "albedo" else a_norm
+            files[f"{atlas_name}-{ch}"] = {
+                "file": p.name,
+                "sha256": sha256_bytes(b),
+                "bytes": len(b),
+                "width": ch_size[0],
+                "height": ch_size[1],
+                "colorSpace": "srgb-rgba" if (atlas_name == "foliage" and ch == "albedo") else ("srgb" if ch == "albedo" else "linear"),
                 "mime": "image/webp",
             }
 

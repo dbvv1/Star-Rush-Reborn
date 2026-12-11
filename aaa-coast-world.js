@@ -620,12 +620,12 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       }
     }
 
-    function buildCoastalBlackPine(c, variant = 0) {
+    function buildCoastalBlackPine(c, variant = 0, uvs = null) {
       if (aaaMeshes?.pine_tree_cc0 && aaaMeshes?.shrub_02 && aaaMeshes?.shrub_03) {
         const leanZ = variant === 0 ? -.07 : variant === 1 ? .08 : -.04;
         const yawBase = variant * 2.09;
-        appendDecodedMesh(c, aaaMeshes.pine_tree_cc0, trs([0, -.06, 0], [1.32, 1.30, 1.32], [0, yawBase, leanZ]), [1.0, 1.0, .94]);
-        // Full wind-sculpted multi-tier Poly Haven CC0 botanical needle canopy pads (never bare thin sapling sticks!)
+        appendDecodedMesh(c, aaaMeshes.pine_tree_cc0, trs([0, -.06, 0], [1.32, 1.30, 1.32], [0, yawBase, leanZ]), [1.0, 1.0, .94], uvs, [1, 1]);
+        // Full wind-sculpted multi-tier Poly Haven CC0 + Nano Banana RGBA botanical needle canopy pads
         const pads = [
           [0, 2.55, 0, 2.35, 1.45, 2.25, .4, [.78, .92, .72]],
           [.62, 3.25, .32, 2.15, 1.38, 2.05, 1.9, [.88, 1.02, .80]],
@@ -633,9 +633,9 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
           [.14, 4.32, -.08, 1.75, 1.24, 1.72, 5.0, [1.02, 1.14, .90]],
         ];
         for (const [px, py, pz, sx, sy, sz, ryOff, tint] of pads) {
-          appendDecodedMesh(c, aaaMeshes.shrub_02, trs([px, py, pz], [sx, sy, sz], [0, yawBase + ryOff, leanZ * .6]), tint);
+          appendDecodedMesh(c, aaaMeshes.shrub_02, trs([px, py, pz], [sx, sy, sz], [0, yawBase + ryOff, leanZ * .6]), tint, uvs, [1, 1]);
         }
-        appendDecodedMesh(c, aaaMeshes.shrub_03, trs([variant % 2 ? -.45 : .45, .04, -.24], [1.65, 1.35, 1.65], [0, yawBase + 2.8, 0]), [.82, .92, .78]);
+        appendDecodedMesh(c, aaaMeshes.shrub_03, trs([variant % 2 ? -.45 : .45, .04, -.24], [1.65, 1.35, 1.65], [0, yawBase + 2.8, 0]), [.82, .92, .78], uvs, [1, 1]);
         return;
       }
       const barkDark = '#3b2f27', barkMid = '#4c3d33';
@@ -646,24 +646,24 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       addPinePad(c, [lean * .95, 3.65, 0], 1.65, .75, 1.48, variant, needleMid, needleSun);
     }
 
-    function buildRidgeCypressPine(c) {
+    function buildRidgeCypressPine(c, uvs = null) {
       if (aaaMeshes?.pine_tree_cc0 && aaaMeshes?.shrub_02) {
-        appendDecodedMesh(c, aaaMeshes.pine_tree_cc0, trs([0, -.06, 0], [1.28, 1.44, 1.28], [0, .85, .03]), [.94, 1.00, .92]);
-        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([0, 2.35, 0], [2.10, 1.65, 2.10], [0, .7, 0]), [.76, .90, .70]);
-        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([.16, 3.65, -.12], [1.82, 1.55, 1.82], [0, 2.6, 0]), [.88, 1.02, .82]);
-        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([-.08, 4.75, .08], [1.38, 1.35, 1.38], [0, 4.4, 0]), [.98, 1.10, .88]);
+        appendDecodedMesh(c, aaaMeshes.pine_tree_cc0, trs([0, -.06, 0], [1.28, 1.44, 1.28], [0, .85, .03]), [.94, 1.00, .92], uvs, [1, 1]);
+        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([0, 2.35, 0], [2.10, 1.65, 2.10], [0, .7, 0]), [.76, .90, .70], uvs, [1, 1]);
+        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([.16, 3.65, -.12], [1.82, 1.55, 1.82], [0, 2.6, 0]), [.88, 1.02, .82], uvs, [1, 1]);
+        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([-.08, 4.75, .08], [1.38, 1.35, 1.38], [0, 4.4, 0]), [.98, 1.10, .88], uvs, [1, 1]);
         return;
       }
       bar(c, [0, 0, 0], [.05, 2.4, 0], .19, '#3e3129', .03);
       addPinePad(c, [.05, 3.2, 0], 1.6, .9, 1.5, .5, '#28452b', '#385934');
     }
 
-    function buildCoastalShrub(c) {
+    function buildCoastalShrub(c, uvs = null) {
       if (aaaMeshes?.shrub_02 && aaaMeshes?.shrub_03) {
-        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([0, -.02, 0], [1.15, 1.05, 1.15], [0, .4, 0]));
-        appendDecodedMesh(c, aaaMeshes.shrub_03, trs([.42, -.02, .22], [1.25, 1.05, 1.25], [0, 2.1, 0]));
+        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([0, -.02, 0], [1.15, 1.05, 1.15], [0, .4, 0]), [1, 1, 1], uvs, [1, 1]);
+        appendDecodedMesh(c, aaaMeshes.shrub_03, trs([.42, -.02, .22], [1.25, 1.05, 1.25], [0, 2.1, 0]), [1, 1, 1], uvs, [1, 1]);
       } else if (aaaMeshes?.shrub_03) {
-        appendDecodedMesh(c, aaaMeshes.shrub_03, trs([0, 0, 0], [1.45, 1.15, 1.45]));
+        appendDecodedMesh(c, aaaMeshes.shrub_03, trs([0, 0, 0], [1.45, 1.15, 1.45]), [1, 1, 1], uvs, [1, 1]);
       } else {
         addOrganicFoliageVolume(c, [0, .34, 0], .72, .38, .66, .2, '#1b2d1b', '#2f4928', '#486638');
       }
@@ -729,14 +729,14 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       for (const side of [-1, 1]) bar(c, [side * 3.3, 0, 3.35], [side * 3.3, 2.58, 3.35], .045, '#2f3741');
     }
 
-    function buildCoastalPalm(c) {
+    function buildCoastalPalm(c, uvs = null) {
       if (aaaMeshes?.pine_tree_cc0 && aaaMeshes?.shrub_02 && aaaMeshes?.shrub_03) {
-        // Replace low-poly flat-box palm fronds with full Poly Haven CC0 Mediterranean stone-pine botanical tree
-        appendDecodedMesh(c, aaaMeshes.pine_tree_cc0, trs([0, -.06, 0], [1.38, 1.48, 1.38], [0, 1.25, .05]), [.98, .96, .90]);
-        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([.12, 3.45, 0], [2.65, 1.42, 2.65], [0, .5, .04]), [.84, .98, .76]);
-        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([.48, 4.15, .28], [2.30, 1.32, 2.25], [0, 2.4, .03]), [.94, 1.08, .84]);
-        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([-.36, 4.35, -.24], [2.15, 1.28, 2.15], [0, 4.2, .03]), [1.00, 1.12, .88]);
-        appendDecodedMesh(c, aaaMeshes.shrub_03, trs([.35, .02, .22], [1.55, 1.25, 1.55], [0, 1.1, 0]), [.80, .90, .74]);
+        // Replace low-poly flat-box palm fronds with full Poly Haven CC0 + Nano Banana RGBA coastal stone-pine tree
+        appendDecodedMesh(c, aaaMeshes.pine_tree_cc0, trs([0, -.06, 0], [1.38, 1.48, 1.38], [0, 1.25, .05]), [.98, .96, .90], uvs, [1, 1]);
+        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([.12, 3.45, 0], [2.65, 1.42, 2.65], [0, .5, .04]), [.84, .98, .76], uvs, [1, 1]);
+        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([.48, 4.15, .28], [2.30, 1.32, 2.25], [0, 2.4, .03]), [.94, 1.08, .84], uvs, [1, 1]);
+        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([-.36, 4.35, -.24], [2.15, 1.28, 2.15], [0, 4.2, .03]), [1.00, 1.12, .88], uvs, [1, 1]);
+        appendDecodedMesh(c, aaaMeshes.shrub_03, trs([.35, .02, .22], [1.55, 1.25, 1.55], [0, 1.1, 0]), [.80, .90, .74], uvs, [1, 1]);
         return;
       }
       const trunkCols = ['#5c4738', '#6b5341', '#785e4a', '#634c3c'];
@@ -857,21 +857,24 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     }
 
     function registerMesh(key, fn, role = 'prop', extra = {}) {
-      const col = new Collector();
-      fn(col);
+      const col = new Collector(), uvs = [];
+      fn(col, uvs);
       const m = col.finish();
+      if (uvs.length > 0 && uvs.length === (m.sourceData.length / 10) * 2) {
+        m.sourceUvs = new Float32Array(uvs);
+      }
       m.role = role;
       Object.assign(m, extra);
       scenicCache.set(key, m);
       return m;
     }
 
-    registerMesh('cherry0', c => buildCoastalBlackPine(c, 0), 'prop', {pbrRole: 'foliage', uvScale: [.42, .42], roughness: .78});
-    registerMesh('cherry1', c => buildCoastalBlackPine(c, 1), 'prop', {pbrRole: 'foliage', uvScale: [.42, .42], roughness: .78});
-    registerMesh('cherry2', c => buildCoastalBlackPine(c, 2), 'prop', {pbrRole: 'foliage', uvScale: [.42, .42], roughness: .78});
-    registerMesh('pine', c => buildRidgeCypressPine(c), 'prop', {pbrRole: 'foliage', uvScale: [.42, .42], roughness: .78});
-    registerMesh('palm', c => buildCoastalPalm(c), 'prop', {pbrRole: 'foliage', uvScale: [.38, .38], roughness: .78});
-    registerMesh('coast-shrub', c => buildCoastalShrub(c), 'prop', {smallDecor: true, pbrRole: 'foliage', uvScale: [.55, .55], roughness: .80});
+    registerMesh('cherry0', (c, uvs) => buildCoastalBlackPine(c, 0, uvs), 'prop', {pbrRole: 'foliage', uvScale: [1, 1], roughness: .78});
+    registerMesh('cherry1', (c, uvs) => buildCoastalBlackPine(c, 1, uvs), 'prop', {pbrRole: 'foliage', uvScale: [1, 1], roughness: .78});
+    registerMesh('cherry2', (c, uvs) => buildCoastalBlackPine(c, 2, uvs), 'prop', {pbrRole: 'foliage', uvScale: [1, 1], roughness: .78});
+    registerMesh('pine', (c, uvs) => buildRidgeCypressPine(c, uvs), 'prop', {pbrRole: 'foliage', uvScale: [1, 1], roughness: .78});
+    registerMesh('palm', (c, uvs) => buildCoastalPalm(c, uvs), 'prop', {pbrRole: 'foliage', uvScale: [1, 1], roughness: .78});
+    registerMesh('coast-shrub', (c, uvs) => buildCoastalShrub(c, uvs), 'prop', {smallDecor: true, pbrRole: 'foliage', uvScale: [1, 1], roughness: .80});
     registerMesh('coast-planter', c => buildCoastalPlanter(c), 'prop', {smallDecor: true, pbrRole: 'concrete', uvScale: [.35, .35], roughness: .82});
     registerMesh('vending', c => buildRoadsideKiosk(c), 'prop', {pbrRole: 'concrete', uvScale: [.32, .32], roughness: .68});
     registerMesh('coast-arcade', c => buildCoastColonnade(c), 'prop', {pbrRole: 'concrete', uvScale: [.22, .22], roughness: .76});
@@ -1353,20 +1356,28 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     const cFace2 = aaaMeshes?.rock_cliff_02 || aaaMeshes?.rock_face_01;
     const cSolid = aaaMeshes?.rock_09;
     if (!cFace || !cFace2) return null;
-    // Composite each scanned cliff face with a closed `rock_09` boulder backing mass while preserving native photogrammetry TEXCOORD_0 UVs!
-    const buildBackedCliff = (front, backYaw) => {
+    // Composite each scanned cliff face with a closed `rock_09` boulder backing mass while preserving 1:1 baked photogrammetry TEXCOORD_0 UVs!
+    const buildBackedCliff = (front, backYaw, isTopBand) => {
       const col = new Collector(), uvs = [];
-      appendDecodedMesh(col, front, trs([0, 0, .06], [1, 1, 1]), [1, 1, 1], uvs, [3.0, 3.0]);
-      if (cSolid) appendDecodedMesh(col, cSolid, trs([0, -.02, -.22], [.94, .92, .82], [0, backYaw, 0]), [.86, .85, .83], uvs, [2.6, 2.6]);
+      appendDecodedMesh(col, front, trs([0, 0, .06], [1, 1, 1]), [1, 1, 1], uvs, [1.0, 1.0]);
+      if (cSolid) {
+        const beforeUv = uvs.length;
+        appendDecodedMesh(col, cSolid, trs([0, -.02, -.22], [.94, .92, .82], [0, backYaw, 0]), [.88, .86, .84], uvs, [1.0, 1.0]);
+        const vOff = isTopBand ? .512 : .012;
+        for (let i = beforeUv; i < uvs.length; i += 2) {
+          uvs[i] = .012 + clamp(uvs[i], 0, 1) * .976;
+          uvs[i + 1] = vOff + clamp(uvs[i + 1], 0, 1) * .476;
+        }
+      }
       const m = col.finish();
       m.sourceUvs = new Float32Array(uvs);
       m.role = 'prop';
-      m.pbrRole = 'rock';
-      m.uvScale = [3.2, 3.2];
-      m.roughness = .76;
+      m.pbrRole = 'cliff';
+      m.uvScale = [1.0, 1.0];
+      m.roughness = .78;
       return m;
     };
-    roadsideCliffMeshes = [buildBackedCliff(cFace, .8), buildBackedCliff(cFace2, 2.4)];
+    roadsideCliffMeshes = [buildBackedCliff(cFace, .8, true), buildBackedCliff(cFace2, 2.4, false)];
     return roadsideCliffMeshes;
   }
 
@@ -1411,28 +1422,32 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     if (backdropRockMeshes) return backdropRockMeshes;
     if (!aaaMeshes?.rock_09 || !aaaMeshes?.rock_face_01) return null;
     const list = [
-      aaaMeshes.rock_09,
-      aaaMeshes.rock_face_01,
-      aaaMeshes.coastal_cliff_01 || aaaMeshes.rock_face_01,
-      aaaMeshes.rock_cliff_02 || aaaMeshes.rock_09,
-    ].map(src => {
+      [aaaMeshes.rock_09, false],
+      [aaaMeshes.rock_face_01, false],
+      [aaaMeshes.coastal_cliff_01 || aaaMeshes.rock_face_01, Boolean(aaaMeshes.coastal_cliff_01)],
+      [aaaMeshes.rock_cliff_02 || aaaMeshes.rock_09, Boolean(aaaMeshes.rock_cliff_02)],
+    ].map(([src, isBakedCliff]) => {
       const m = new Mesh(src.sourceData, src.sourceIndices);
       if (src.sourceUvs) {
-        const scaled = new Float32Array(src.sourceUvs.length);
-        for (let i = 0; i < scaled.length; i++) scaled[i] = src.sourceUvs[i] * 4.2;
-        m.sourceUvs = scaled;
+        if (isBakedCliff) {
+          m.sourceUvs = new Float32Array(src.sourceUvs);
+        } else {
+          const scaled = new Float32Array(src.sourceUvs.length);
+          for (let i = 0; i < scaled.length; i++) scaled[i] = src.sourceUvs[i] * 4.2;
+          m.sourceUvs = scaled;
+        }
       }
       m.role = 'terrain';
-      m.pbrRole = 'rock';
-      m.uvScale = [7.2, 7.2];
-      m.roughness = .74;
+      m.pbrRole = isBakedCliff ? 'cliff' : 'rock';
+      m.uvScale = isBakedCliff ? [1.0, 1.0] : [7.2, 7.2];
+      m.roughness = .76;
       return m;
     });
     backdropRockMeshes = list;
     return backdropRockMeshes;
   }
 
-  // Separate distant sea stacks from the grass terrain mesh so they render as InstancedMesh batches with dedicated `rock` PBR maps!
+  // Separate distant sea stacks from the grass terrain mesh so they render as InstancedMesh batches with dedicated `cliff`/`rock` PBR maps!
   let pendingBackdropSpecs = [];
   if (typeof coastalBackdropIsland === 'function' && aaaMeshes?.rock_09 && aaaMeshes?.rock_face_01) {
     coastalBackdropIsland = function coastalBackdropAAA(_c, center) {
@@ -1453,6 +1468,7 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
           const cx = center[0] + Math.cos(a) * rx, cz = center[2] + Math.sin(a) * rz;
           pendingBackdropSpecs.push([v, cx, -3.1, cz, w, h, d, a + .48]);
           pendingBackdropSpecs.push([0, cx + Math.cos(a + .9) * (w * .45), -3.3, cz + Math.sin(a + .9) * (d * .45), w * .58, h * .48, d * .56, a - .35]);
+          pendingBackdropSpecs.push([1, cx + Math.cos(a - .8) * (w * .42), -3.35, cz + Math.sin(a - .8) * (d * .42), w * .52, h * .44, d * .50, a + 1.1]);
         }
       }
     };
