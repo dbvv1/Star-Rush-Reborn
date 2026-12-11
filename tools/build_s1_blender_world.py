@@ -75,28 +75,61 @@ def add_cyl_part(bm, p0, p1, radius, segments=12, mat_idx=0):
 
 
 def add_sculpted_foliage_pad(bm, center, radii, mat_idx, seed=0.0, subdivisions=2):
+    """Build layered crossed & arched botanical needle-cluster cards with [0,1] UVs (zero solid icosphere blobs)."""
     cx, cy, cz = center
     rx, ry, rz = radii
-    ret = bmesh.ops.create_icosphere(bm, subdivisions=subdivisions, radius=1.0)
-    verts = ret["verts"]
-    for v in verts:
-        px, py, pz = v.co.x, v.co.y, v.co.z
-        # Organic multi-lobe bonsai/black-pine needle cluster displacement (flatter underside, billowy sunlit crown)
-        lobe = (
-            0.16 * math.sin(px * 3.7 + seed * 1.3) * math.cos(py * 3.3 - seed)
-            + 0.12 * math.cos(pz * 4.1 + px * 2.5 + seed * 2.1)
-            + 0.08 * math.sin((px + py) * 5.3 - seed * 0.7)
-        )
-        flat_bottom = 0.58 if pz < -0.15 else 1.0
-        s = 1.0 + lobe
-        v.co.x = cx + px * rx * s
-        v.co.y = cy + py * ry * s
-        v.co.z = cz + pz * rz * flat_bottom * (1.0 + 0.6 * lobe)
-    for v in verts:
-        for f in v.link_faces:
-            if all(fv in verts for fv in f.verts):
-                f.material_index = mat_idx
-    return verts
+    uv_layer = bm.loops.layers.uv.verify()
+    num_cards = 14 if subdivisions >= 2 else 9
+    created_verts = []
+    golden = 2.399963229728653  # Golden angle in radians
+    for ci in range(num_cards):
+        t = (ci + 0.5) / num_cards
+        yaw = seed * 1.9 + ci * golden
+        # Distribute cards across lower spreading skirt, mid angled boughs, and upper domed crown
+        ring_r = (0.58 * (1.0 - t * 0.65)) * (0.85 + 0.28 * math.sin(seed * 3.1 + ci * 2.7))
+        ox = cx + math.cos(yaw) * rx * ring_r
+        oy = cy + math.sin(yaw) * ry * ring_r
+        oz = cz + (t * 1.15 - 0.35) * rz
+
+        pitch = 0.22 + (1.0 - t) * 0.58 + 0.14 * math.sin(seed * 1.7 + ci * 4.1)
+        roll = 0.28 * math.cos(seed * 2.3 + ci * 3.3)
+        cw = rx * (0.78 + 0.28 * (1.0 - t * 0.45))
+        cd = ry * (0.74 + 0.26 * (1.0 - t * 0.40))
+        arch = rz * 0.22
+
+        rot = Euler((pitch, roll, yaw), "XYZ").to_matrix()
+        grid = []
+        for gy in range(3):
+            v_coord = 0.04 + 0.92 * (gy / 2.0)
+            ly = (gy / 2.0 - 0.5) * 2.0 * cd
+            row = []
+            for gx in range(3):
+                u_coord = 0.04 + 0.92 * (gx / 2.0)
+                lx = (gx / 2.0 - 0.5) * 2.0 * cw
+                # Subtle dome camber so cards read as volumetric needle fans from both chase & aerial views
+                edge_drop = ((gx - 1) ** 2 + (gy - 1) ** 2) * 0.5
+                lz = arch * (1.0 - edge_drop)
+                p = rot @ Vector((lx, ly, lz)) + Vector((ox, oy, oz))
+                v = bm.verts.new(p)
+                created_verts.append(v)
+                row.append((v, u_coord, v_coord))
+            grid.append(row)
+
+        for gy in range(2):
+            for gx in range(2):
+                v00, u00, w00 = grid[gy][gx]
+                v10, u10, w10 = grid[gy][gx + 1]
+                v11, u11, w11 = grid[gy + 1][gx + 1]
+                v01, u01, w01 = grid[gy + 1][gx]
+                try:
+                    f = bm.faces.new((v00, v10, v11, v01))
+                    f.material_index = mat_idx
+                    uvs = [(u00, w00), (u10, w10), (u11, w11), (u01, w01)]
+                    for loop, uv in zip(f.loops, uvs):
+                        loop[uv_layer].uv = uv
+                except ValueError:
+                    pass
+    return created_verts
 
 
 def add_pitched_roof(bm, w, d, z_base, rise, overhang=0.55, mat_tile=1, mat_timber=2):
@@ -198,6 +231,8 @@ def finalize_arch_object(name, bm, materials, bevel_width=0.022):
     uv_layer = bm2.loops.layers.uv.verify()
     scale_uv = 0.28
     for f in bm2.faces:
+        if f.material_index == 11:
+            continue  # Preserve explicit [0,1] botanical alpha-cutout card UVs on Mat_PineFoliage
         n = f.normal
         ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
         for loop in f.loops:

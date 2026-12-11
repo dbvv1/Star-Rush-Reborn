@@ -295,17 +295,20 @@ diffuseColor.rgb=(cTurf*eT+cCliff*eC+cSand*eS+cStone*eV)/eSum;`
 
   function buildArchitectureInstances(gltf, placements) {
     const pineFolMat = (() => {
-      const nor = texMap.get('turf:normal');
-      const orm = texMap.get('turf:orm');
+      const alb = texMap.get('pine:albedo');
+      const nor = texMap.get('pine:normal') || texMap.get('turf:normal');
+      const orm = texMap.get('pine:orm') || texMap.get('turf:orm');
       const m = new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#3b5b2e'),
-        roughness: 0.74,
+        color: new THREE.Color(alb ? '#dce8cc' : '#3b5b2e'),
+        roughness: 0.76,
         metalness: 0.0,
-        envMapIntensity: 0.78,
-        ...(nor ? {normalMap: nor, normalScale: new THREE.Vector2(1.25, 1.25)} : {}),
-        ...(orm ? {aoMap: orm, aoMapIntensity: 0.75, roughnessMap: orm} : {}),
+        envMapIntensity: 0.74,
+        side: THREE.DoubleSide,
+        ...(alb ? {map: alb, alphaTest: 0.42, alphaToCoverage: true} : {}),
+        ...(nor ? {normalMap: nor, normalScale: new THREE.Vector2(1.15, 1.15)} : {}),
+        ...(orm ? {aoMap: orm, aoMapIntensity: 0.65, roughnessMap: orm} : {}),
       });
-      m.customProgramCacheKey = () => 's1-pine-foliage-v2';
+      m.customProgramCacheKey = () => 's1-pine-foliage-v3';
       m.onBeforeCompile = shader => {
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vPineLocal;\nvarying vec3 vPineWPos;')
@@ -317,11 +320,11 @@ diffuseColor.rgb=(cTurf*eT+cCliff*eC+cSand*eS+cStone*eV)/eSum;`
           .replace('#include <common>', '#include <common>\nvarying vec3 vPineLocal;\nvarying vec3 vPineWPos;')
           .replace(
             '#include <map_fragment>',
-            '#include <map_fragment>\nfloat crownT=clamp((vPineLocal.y-0.4)/5.4,0.0,1.0);\nfloat microClump=0.84+0.30*fract(sin(dot(floor(vPineLocal*7.5),vec3(12.9898,78.233,37.719)))*43758.5453);\ndiffuseColor.rgb*=mix(vec3(0.58,0.64,0.52),vec3(1.24,1.18,0.92),crownT)*microClump;'
+            '#include <map_fragment>\nfloat crownT=clamp((vPineLocal.y-0.4)/5.4,0.0,1.0);\nfloat microClump=0.88+0.24*fract(sin(dot(floor(vPineLocal*6.5),vec3(12.9898,78.233,37.719)))*43758.5453);\ndiffuseColor.rgb*=mix(vec3(0.68,0.74,0.62),vec3(1.18,1.14,0.94),crownT)*microClump;'
           )
           .replace(
             '#include <opaque_fragment>',
-            '#include <opaque_fragment>\nvec3 pSun=normalize(vec3(-0.2214,0.2120,-0.9519));\nvec3 pView=normalize(vPineWPos-cameraPosition);\nfloat pBack=pow(max(dot(pView,pSun),0.0),2.4);\ngl_FragColor.rgb+=diffuseColor.rgb*vec3(0.42,0.32,0.12)*(0.14+0.55*pBack);'
+            '#include <opaque_fragment>\nvec3 pSun=normalize(vec3(-0.2214,0.2120,-0.9519));\nvec3 pView=normalize(vPineWPos-cameraPosition);\nfloat pBack=pow(max(dot(pView,pSun),0.0),2.2);\ngl_FragColor.rgb+=diffuseColor.rgb*vec3(0.45,0.34,0.14)*(0.14+0.58*pBack);'
           );
       };
       ownedDisposables.push(m);
@@ -748,10 +751,17 @@ void main(){
       );
 
       if (!isSoftwareGl) {
-        for (const role of ['turf', 'asphalt', 'cliff', 'plaster', 'rooftile', 'timber', 'sand', 'stone']) {
-          jobs.push(loadTex(`/assets/s1/s1-${role}-albedo.webp`, true).then(t => t && texMap.set(`${role}:albedo`, t)));
-          jobs.push(loadTex(`/assets/s1/s1-${role}-normal.webp`, false).then(t => t && texMap.set(`${role}:normal`, t)));
-          jobs.push(loadTex(`/assets/s1/s1-${role}-orm.webp`, false).then(t => t && texMap.set(`${role}:orm`, t)));
+        for (const role of ['turf', 'asphalt', 'cliff', 'plaster', 'rooftile', 'timber', 'sand', 'stone', 'pine']) {
+          const clampPine = t => {
+            if (t && role === 'pine') {
+              t.wrapS = THREE.ClampToEdgeWrapping;
+              t.wrapT = THREE.ClampToEdgeWrapping;
+            }
+            return t;
+          };
+          jobs.push(loadTex(`/assets/s1/s1-${role}-albedo.webp`, true).then(t => clampPine(t) && texMap.set(`${role}:albedo`, t)));
+          jobs.push(loadTex(`/assets/s1/s1-${role}-normal.webp`, false).then(t => clampPine(t) && texMap.set(`${role}:normal`, t)));
+          jobs.push(loadTex(`/assets/s1/s1-${role}-orm.webp`, false).then(t => clampPine(t) && texMap.set(`${role}:orm`, t)));
         }
         jobs.push(
           fetch('/assets/s1/sunset-coast-4k.hdr')
