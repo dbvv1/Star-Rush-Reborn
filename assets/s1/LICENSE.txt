@@ -1,0 +1,16 @@
+Star-Rush-Reborn S1 AAA Asset Package Licensing
+
+1. Original Blender 4.5.16 LTS Architectural Models, Highway Gantries, 3D Chevron Signage & Coastal Peninsula Mesh
+   (`runtime/s1-architecture.glb`, `runtime/s1-coastal-peninsula.glb`, `runtime/s1-shore-sdf.png`, `runtime/s1-placements.json`):
+   - License: Creative Commons Zero v1.0 Universal (CC0-1.0).
+
+2. 4K Sunset HDRI & 2K PBR Surface Texture Sets
+   (`runtime/sunset-coast-4k.hdr`, `runtime/sunset-sky-4k.webp`, `runtime/s1-*-albedo.webp`, `runtime/s1-*-normal.webp`, `runtime/s1-*-orm.webp`):
+   - Upstream Source: Poly Haven (kloppenheim_06_puresky, asphalt_02, rock_face_03, painted_plaster_wall, roof_slates_02, wood_planks_dirt, coast_sand_01, castle_brick_02_white) — https://polyhaven.com/license
+   - License: Creative Commons Zero v1.0 Universal (CC0-1.0).
+
+3. High-Precision GT3 Supercar Base Mesh (`runtime/s1-supercar.glb`):
+   - Upstream Source: Khronos Group glTF-Sample-Assets `Models/CarConcept`
+   - Copyright: Copyright (c) 2024 Darmstadt Graphics Group GmbH. Model and textures by Eric Chadwick.
+   - License: Creative Commons Attribution 4.0 International (CC-BY-4.0) — https://creativecommons.org/licenses/by/4.0/
+   - Modifications: Stripped `License Plate` and `InteriorSteeringEmblem` trademark nodes; modeled custom GT3 front/rear honeycomb aero grilles, front splitter, 5-fin rear Venturi diffuser, twin titanium exhaust tips, NACA swan-neck rear wing, projector headlamp/taillamp optics, and revolved wide slick tires in Blender 4.5.16 LTS.

@@ -52,6 +52,8 @@ rmSync('dist/client/assets/pbr-coast',{recursive:true,force:true,maxRetries:6,re
 rmSync('dist/client/assets/course-art',{recursive:true,force:true,maxRetries:6,retryDelay:60});mkdirSync('dist/client/assets/course-art',{recursive:true});
 for(const [url,base64] of Object.entries(courseArtwork.assets))writeFileSync('dist/client'+url,Buffer.from(base64,'base64'));
 for(const [url,base64] of Object.entries(pbrCoastArtwork.hdrAssets))writeFileSync('dist/client'+url,Buffer.from(base64,'base64'));
+rmSync('dist/client/assets/s1',{recursive:true,force:true,maxRetries:6,retryDelay:60});
+cpSync('assets/s1/runtime','dist/client/assets/s1',{recursive:true});
 }
 const coastAmbience=process.env.STAR_RUSH_COAST_AMBIENCE??'off';
 if(coastAmbience!=='off')throw Error('Coast ambience candidate retired; sources retained for future listening review');

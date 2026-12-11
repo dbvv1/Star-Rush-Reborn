@@ -1,0 +1,90 @@
+{
+  "schema": "star-rush-s1-aaa/v2",
+  "license": "CC0-1.0, Gemini 3 Nano Banana Original, AND CC-BY-4.0 (CarConcept base \u00a9 2024 Darmstadt Graphics Group GmbH / Eric Chadwick, trademark nodes stripped)",
+  "hdri": {
+    "url": "/assets/s1/sunset-coast-4k.hdr",
+    "width": 4096,
+    "height": 2048
+  },
+  "sky": {
+    "url": "/assets/s1/sunset-sky-4k.webp",
+    "width": 4096,
+    "height": 2048,
+    "yaw": 1.0472
+  },
+  "materials": {
+    "turf": {
+      "albedo": "/assets/s1/s1-turf-albedo.webp",
+      "normal": "/assets/s1/s1-turf-normal.webp",
+      "orm": "/assets/s1/s1-turf-orm.webp",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "source": "Gemini 3 Nano Banana 2K PBR Albedo + multi-scale normal/ORM derivation"
+    },
+    "asphalt": {
+      "albedo": "/assets/s1/s1-asphalt-albedo.webp",
+      "normal": "/assets/s1/s1-asphalt-normal.webp",
+      "orm": "/assets/s1/s1-asphalt-orm.webp",
+      "resolution": [
+        2048,
+        2048
+      ]
+    },
+    "cliff": {
+      "albedo": "/assets/s1/s1-cliff-albedo.webp",
+      "normal": "/assets/s1/s1-cliff-normal.webp",
+      "orm": "/assets/s1/s1-cliff-orm.webp",
+      "resolution": [
+        2048,
+        2048
+      ]
+    },
+    "plaster": {
+      "albedo": "/assets/s1/s1-plaster-albedo.webp",
+      "normal": "/assets/s1/s1-plaster-normal.webp",
+      "orm": "/assets/s1/s1-plaster-orm.webp",
+      "resolution": [
+        2048,
+        2048
+      ]
+    },
+    "rooftile": {
+      "albedo": "/assets/s1/s1-rooftile-albedo.webp",
+      "normal": "/assets/s1/s1-rooftile-normal.webp",
+      "orm": "/assets/s1/s1-rooftile-orm.webp",
+      "resolution": [
+        2048,
+        2048
+      ]
+    },
+    "timber": {
+      "albedo": "/assets/s1/s1-timber-albedo.webp",
+      "normal": "/assets/s1/s1-timber-normal.webp",
+      "orm": "/assets/s1/s1-timber-orm.webp",
+      "resolution": [
+        2048,
+        2048
+      ]
+    },
+    "sand": {
+      "albedo": "/assets/s1/s1-sand-albedo.webp",
+      "normal": "/assets/s1/s1-sand-normal.webp",
+      "orm": "/assets/s1/s1-sand-orm.webp",
+      "resolution": [
+        2048,
+        2048
+      ]
+    },
+    "stone": {
+      "albedo": "/assets/s1/s1-stone-albedo.webp",
+      "normal": "/assets/s1/s1-stone-normal.webp",
+      "orm": "/assets/s1/s1-stone-orm.webp",
+      "resolution": [
+        2048,
+        2048
+      ]
+    }
+  }
+}

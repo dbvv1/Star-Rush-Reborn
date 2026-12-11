@@ -173,12 +173,15 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     glassMesh.paintable = false;
     glassMesh.pbrRole = 'carglass';
     glassMesh.roughness = .022;
+    glassMesh.isAaaCarPart = true;
     carbonMesh.paintable = false;
     carbonMesh.pbrRole = 'carcarbon';
     carbonMesh.roughness = .27;
+    carbonMesh.isAaaCarPart = true;
     supercarMesh.paintable = true;
     supercarMesh.pbrRole = 'carpaint';
     supercarMesh.roughness = .16;
+    supercarMesh.isAaaCarBody = true;
     bodyNode.mesh = supercarMesh;
     bodyNode.children = bodyNode.children.filter(c => c.role === 'tail-lamp');
     // Attach smoked glass, carbon aero, HDR CAD lamps, underbody Contact AO & live tail-light trails directly to `car`
@@ -204,6 +207,7 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     lampMeshRef.paintable = true;
     lampMeshRef.pbrRole = 'carlamp';
     lampMeshRef.roughness = .06;
+    lampMeshRef.isAaaCarPart = true;
     const playerLampNode = car.add(new Node(lampMeshRef));
     playerLampNode.shadow = false;
     playerLampNode.tint = '#111111';
@@ -402,12 +406,12 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     const rotorMeshR = aaaMeshes?.car_rotor_r ? new Mesh(aaaMeshes.car_rotor_r.sourceData, aaaMeshes.car_rotor_r.sourceIndices) : null;
     const tireMeshL = aaaMeshes?.car_tire_l ? new Mesh(aaaMeshes.car_tire_l.sourceData, aaaMeshes.car_tire_l.sourceIndices) : null;
     const tireMeshR = aaaMeshes?.car_tire_r ? new Mesh(aaaMeshes.car_tire_r.sourceData, aaaMeshes.car_tire_r.sourceIndices) : null;
-    if (wheelMeshL) { wheelMeshL.pbrRole = 'caralloy'; wheelMeshL.roughness = .12; }
-    if (wheelMeshR) { wheelMeshR.pbrRole = 'caralloy'; wheelMeshR.roughness = .12; }
-    if (rotorMeshL) { rotorMeshL.pbrRole = 'carrotor'; rotorMeshL.paintable = true; rotorMeshL.roughness = .24; }
-    if (rotorMeshR) { rotorMeshR.pbrRole = 'carrotor'; rotorMeshR.paintable = true; rotorMeshR.roughness = .24; }
-    if (tireMeshL) { tireMeshL.pbrRole = 'cartire'; tireMeshL.roughness = .66; }
-    if (tireMeshR) { tireMeshR.pbrRole = 'cartire'; tireMeshR.roughness = .66; }
+    if (wheelMeshL) { wheelMeshL.pbrRole = 'caralloy'; wheelMeshL.roughness = .12; wheelMeshL.isAaaWheelRim = true; wheelMeshL.isAaaWheelSide = -1; }
+    if (wheelMeshR) { wheelMeshR.pbrRole = 'caralloy'; wheelMeshR.roughness = .12; wheelMeshR.isAaaWheelRim = true; wheelMeshR.isAaaWheelSide = 1; }
+    if (rotorMeshL) { rotorMeshL.pbrRole = 'carrotor'; rotorMeshL.paintable = true; rotorMeshL.roughness = .24; rotorMeshL.isAaaWheelPart = true; }
+    if (rotorMeshR) { rotorMeshR.pbrRole = 'carrotor'; rotorMeshR.paintable = true; rotorMeshR.roughness = .24; rotorMeshR.isAaaWheelPart = true; }
+    if (tireMeshL) { tireMeshL.pbrRole = 'cartire'; tireMeshL.roughness = .66; tireMeshL.isAaaWheelPart = true; }
+    if (tireMeshR) { tireMeshR.pbrRole = 'cartire'; tireMeshR.roughness = .66; tireMeshR.isAaaWheelPart = true; }
     for (const w of tires) {
       const side = Math.sign(w.z) || 1;
       // Flush widebody GT3 wheel stance (`z = +-0.755m`, outer 330mm slick sidewall at `+-0.920m` tucked 5mm inside `+-0.925m` fender lip — zero protruding detached rings!)
@@ -1101,7 +1105,29 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     gantryMeshCache.role = 'prop';
     gantryMeshCache.pbrRole = 'caralloy';
     gantryMeshCache.roughness = .14;
+    gantryMeshCache.isLegacyGantry = true;
     return gantryMeshCache;
+  }
+
+  function splineUpNormal(r) {
+    const sl = r.slope || 0;
+    return norm([-Math.cos(r.h) * sl, 1, -Math.sin(r.h) * sl]);
+  }
+  function varyQuadSmoothUv(c, uvs, a, b, cc, d, na, nb, nc, nd, cols, ua, ub, uc, ud, gloss = .14) {
+    const fn = cross(sub(b, a), sub(d, a));
+    let pts = [a, b, cc, d], nrms = [na, nb, nc, nd], cs = cols, tcs = [ua, ub, uc, ud];
+    if (fn[1] < 0) {
+      pts = [a, cc, b, d];
+      nrms = [na, nc, nb, nd];
+      cs = [cols[0], cols[2], cols[1], cols[3]];
+      tcs = [ua, uc, ub, ud];
+    }
+    const base = c.data.length / 10;
+    for (let i = 0; i < 4; i++) {
+      c.data.push(...pts[i], ...nrms[i], ...cs[i], gloss);
+      uvs.push(tcs[i][0], tcs[i][1]);
+    }
+    c.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 
   // 4. Multi-Material PBR Road Chunk Builder (`asphalt` spline UVs + `concrete` kerbs + `caralloy` W-beam rails + `turf` verges)
@@ -1152,17 +1178,24 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     for (let j = 0; j < 10; j++) {
       const a0 = stations[j], a1 = stations[j + 1], r0 = a0.r, r1 = a1.r;
       const lats = [-7, -5.25, -3.5, -1.75, 0, 1.75, 3.5, 5.25, 7];
-      const v0 = a0.s * .14, v1 = a1.s * .14;
-      for (let i = 0; i < lats.length - 1; i++) {
-        const l0 = lats[i], l1 = lats[i + 1];
-        const f0 = wearAt(a0.s, l0), f1 = wearAt(a0.s, l1), f2 = wearAt(a1.s, l1), f3 = wearAt(a1.s, l0);
-        const u0 = (l0 + 7) / 7.0, u1 = (l1 + 7) / 7.0;
-        varyQuadUv(
-          asphaltCol, asphaltUvs,
-          pt(r0, l0, .05), pt(r0, l1, .05), pt(r1, l1, .05), pt(r1, l0, .05),
-          [asphaltWhite.map(v => v * f0), asphaltWhite.map(v => v * f1), asphaltWhite.map(v => v * f2), asphaltWhite.map(v => v * f3)],
-          [u0, v0], [u1, v0], [u1, v1], [u0, v1], .14
-        );
+      const amMidS = raceMode === 'circuit' ? Math.min(a0.s + 2, CIRCUIT_LENGTH) : a0.s + 2;
+      const rMid = road(amMidS);
+      const subPairs = [[a0.s, r0, amMidS, rMid], [amMidS, rMid, a1.s, r1]];
+      for (const [sA, rA, sB, rB] of subPairs) {
+        const nA = splineUpNormal(rA), nB = splineUpNormal(rB);
+        const vA = sA * .085, vB = sB * .085;
+        for (let i = 0; i < lats.length - 1; i++) {
+          const l0 = lats[i], l1 = lats[i + 1];
+          const f0 = wearAt(sA, l0), f1 = wearAt(sA, l1), f2 = wearAt(sB, l1), f3 = wearAt(sB, l0);
+          const u0 = (l0 + 7) / 14.0, u1 = (l1 + 7) / 14.0;
+          varyQuadSmoothUv(
+            asphaltCol, asphaltUvs,
+            pt(rA, l0, .05), pt(rA, l1, .05), pt(rB, l1, .05), pt(rB, l0, .05),
+            nA, nA, nB, nB,
+            [asphaltWhite.map(v => v * f0), asphaltWhite.map(v => v * f1), asphaltWhite.map(v => v * f2), asphaltWhite.map(v => v * f3)],
+            [u0, vA], [u1, vA], [u1, vB], [u0, vB], .18
+          );
+        }
       }
       for (const side of [-1, 1]) {
         const e0 = side * 6.66, e1 = side * 6.84;
@@ -1261,6 +1294,7 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     asphaltMesh.pbrRole = 'asphalt';
     asphaltMesh.sourceUvs = new Float32Array(asphaltUvs);
     asphaltMesh.roughness = .58;
+    asphaltMesh.isCoastTrackChunk = (raceMode === 'circuit' && activeTrackId === 'coast-reborn');
 
     const concreteMesh = concreteCol.finish();
     concreteMesh.role = 'road';
@@ -1545,6 +1579,30 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     }
     return res;
   };
+
+  // Keep all 47 chunks of the closed 1876m coast-reborn circuit visible (eliminating Shot 4 mid-air road truncation!)
+  if (typeof sceneFrame === 'function') {
+    const origSceneFrame = sceneFrame;
+    sceneFrame = function sceneFrameFullCoastLoop(t, dt) {
+      const view = origSceneFrame(t, dt);
+      if (raceMode === 'circuit' && activeTrackId === 'coast-reborn' && view?.origin) {
+        const origin = view.origin;
+        for (const ch of chunks.values()) {
+          const dist = Math.abs(courseDelta(ch.k * 40, player.s));
+          if (dist > 265) {
+            ch.node.local[12] = ch.origin[0] - origin[0];
+            ch.node.local[13] = ch.origin[1] - origin[1];
+            ch.node.local[14] = ch.origin[2] - origin[2];
+            ch.node.shadow = dist < 380;
+            world.add(ch.node);
+          } else {
+            ch.node.shadow = true;
+          }
+        }
+      }
+      return view;
+    };
+  }
 
   // Flush initial toy chunks built before `aaa-coast-world.js` ran and rebuild with AAA assets
   for (const ch of chunks.values()) ch.node.mesh?.dispose?.();
