@@ -4597,5 +4597,327 @@
       "yaw": 0.1837,
       "scale": 0.98
     }
+  ],
+  "streetlights": [
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -193.952,
+      "y": -0.146,
+      "z": 110.25,
+      "yaw": 1.5708,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -146.087,
+      "y": -0.154,
+      "z": 92.75,
+      "yaw": -1.5708,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -101.012,
+      "y": -0.126,
+      "z": 110.306,
+      "yaw": 1.564,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -54.977,
+      "y": -0.065,
+      "z": 93.231,
+      "yaw": -1.5774,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -7.76,
+      "y": 0.038,
+      "z": 110.458,
+      "yaw": 1.5935,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 38.053,
+      "y": 0.188,
+      "z": 92.478,
+      "yaw": -1.5722,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 81.972,
+      "y": 0.364,
+      "z": 109.152,
+      "yaw": 1.6268,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 126.868,
+      "y": 0.594,
+      "z": 83.903,
+      "yaw": -1.2385,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 164.962,
+      "y": 0.833,
+      "z": 64.112,
+      "yaw": -0.9352,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 190.295,
+      "y": 1.104,
+      "z": 34.045,
+      "yaw": -0.3271,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 207.689,
+      "y": 1.33,
+      "z": -10.818,
+      "yaw": -2.878,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 166.769,
+      "y": 1.599,
+      "z": -30.162,
+      "yaw": 1.3033,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 124.727,
+      "y": 1.818,
+      "z": -33.862,
+      "yaw": 1.6323,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 90.078,
+      "y": 1.82,
+      "z": -17.65,
+      "yaw": 2.3771,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 44.694,
+      "y": 1.62,
+      "z": -7.324,
+      "yaw": -1.5096,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 9.202,
+      "y": 1.407,
+      "z": -16.551,
+      "yaw": -2.3891,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 7.183,
+      "y": 0.952,
+      "z": -54.423,
+      "yaw": 2.922,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 16.771,
+      "y": 0.55,
+      "z": -99.321,
+      "yaw": -1.016,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 67.11,
+      "y": 0.227,
+      "z": -100.144,
+      "yaw": 1.8355,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 110.652,
+      "y": -0.015,
+      "z": -109.477,
+      "yaw": 1.6211,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 157.288,
+      "y": -0.145,
+      "z": -110.349,
+      "yaw": 1.7579,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 179.07,
+      "y": 0.01,
+      "z": -153.818,
+      "yaw": -0.3967,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 174.168,
+      "y": 0.367,
+      "z": -183.658,
+      "yaw": 0.9142,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 135.342,
+      "y": 0.674,
+      "z": -202.172,
+      "yaw": 1.2617,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 92.801,
+      "y": 0.962,
+      "z": -228.198,
+      "yaw": -1.6565,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": 47.831,
+      "y": 1.214,
+      "z": -211.018,
+      "yaw": 1.6482,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -3.039,
+      "y": 1.46,
+      "z": -218.455,
+      "yaw": -1.2161,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -30.9,
+      "y": 1.692,
+      "z": -176.545,
+      "yaw": 2.3521,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -73.353,
+      "y": 1.853,
+      "z": -160.514,
+      "yaw": -0.9337,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -104.358,
+      "y": 1.705,
+      "z": -161.547,
+      "yaw": -2.2781,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -137.852,
+      "y": 1.265,
+      "z": -195.228,
+      "yaw": -2.2551,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -179.024,
+      "y": 0.787,
+      "z": -179.849,
+      "yaw": 2.1699,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -224.983,
+      "y": 0.421,
+      "z": -158.479,
+      "yaw": -0.6942,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -238.19,
+      "y": 0.18,
+      "z": -110.915,
+      "yaw": 2.572,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -276.598,
+      "y": -0.002,
+      "z": -80.507,
+      "yaw": -0.5083,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -282.149,
+      "y": -0.14,
+      "z": -32.386,
+      "yaw": 2.6842,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -315.699,
+      "y": -0.171,
+      "z": 2.393,
+      "yaw": -0.3225,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -309.06,
+      "y": -0.14,
+      "z": 51.48,
+      "yaw": 2.9702,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -325.28,
+      "y": -0.14,
+      "z": 99.27,
+      "yaw": 0.5021,
+      "scale": 1.0
+    },
+    {
+      "kind": "Streetlight_Coastal",
+      "x": -275.477,
+      "y": -0.14,
+      "z": 96.584,
+      "yaw": -1.4905,
+      "scale": 1.0
+    }
   ]
 }

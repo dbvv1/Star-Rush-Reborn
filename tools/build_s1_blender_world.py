@@ -482,6 +482,36 @@ def build_architecture_glb():
     build_coastal_pine("Tree_CoastalPine_B", mats, height_scale=0.88, lean_x=-0.42, seed=4.7)
     build_coastal_shrub("Shrub_Coastal_A", mats)
 
+    # 8. Coastal Highway Cantilevered Luminaire (Streetlight_Coastal)
+    bm = bmesh.new()
+    # Grounded concrete/stone plinth (extends to z=-0.35 so verges never float)
+    add_box_part(bm, (0.0, 0.0, 0.04), (0.48, 0.48, 0.78), 3)
+    add_box_part(bm, (0.0, 0.0, 0.46), (0.38, 0.38, 0.10), 3)
+    add_tapered_cyl(bm, (0.0, 0.0, 0.48), (0.0, 0.0, 0.58), 0.16, 0.13, 12, 5)
+    # Tapered galvanized steel mast + service hatch
+    add_tapered_cyl(bm, (0.0, 0.0, 0.55), (0.0, 0.0, 6.32), 0.105, 0.066, 12, 6)
+    add_box_part(bm, (-0.09, 0.0, 1.35), (0.05, 0.11, 0.36), 5)
+    # Swept cantilevered luminaire arm extending along +X toward road center
+    arm_pts = [
+        ((0.00, 0.0, 6.24), 0.064),
+        ((0.36, 0.0, 6.70), 0.058),
+        ((0.98, 0.0, 6.95), 0.052),
+        ((1.72, 0.0, 7.03), 0.046),
+        ((2.28, 0.0, 7.01), 0.042),
+    ]
+    for idx in range(len(arm_pts) - 1):
+        p0, r0 = arm_pts[idx]
+        p1, r1 = arm_pts[idx + 1]
+        add_tapered_cyl(bm, p0, p1, r0, r1, 10, 6)
+    # Gusset brace strut
+    add_tapered_cyl(bm, (0.0, 0.0, 5.72), (0.72, 0.0, 6.82), 0.026, 0.024, 8, 5)
+    # Dark-metal cobra-head lamp housing + warm golden-hour emissive diffuser lens
+    add_box_part(bm, (2.28, 0.0, 7.00), (0.28, 0.22, 0.15), 5)
+    add_box_part(bm, (2.66, 0.0, 7.01), (0.68, 0.36, 0.14), 5)
+    add_box_part(bm, (2.66, 0.0, 6.94), (0.62, 0.30, 0.05), 5)
+    add_box_part(bm, (2.68, 0.0, 6.90), (0.54, 0.25, 0.042), 4)
+    finalize_arch_object("Streetlight_Coastal", bm, mats, bevel_width=0.008)
+
     out_glb = os.path.join(OUT_DIR, "s1-architecture.glb")
     bpy.ops.export_scene.gltf(
         filepath=out_glb,
@@ -936,6 +966,40 @@ def build_peninsula_and_placements():
             })
             sh_idx += 1
 
+    # Coastal Highway Cantilevered Streetlights (rhythmic warm golden-hour road framing)
+    streetlights = []
+    sl_idx = 0
+    for s_pos in range(32, int(total_len) - 28, 46):
+        r = sample_at_s(float(s_pos))
+        pref_side = 1.0 if (sl_idx % 2 == 0) else -1.0
+        for side in (pref_side, -pref_side):
+            lat = side * 8.75
+            wx = r["p"][0] + r["R"][0] * lat
+            wz = r["p"][2] + r["R"][2] * lat
+            _, rd, _ = nearest_road(wx, wz)
+            if rd < 8.1:
+                continue
+            gy = max(float(r["p"][1]) - 0.14, sample_ground_y(wx, wz))
+            if gy < SEA_Y + 0.95:
+                continue
+            if any((wx - b["x"]) ** 2 + (wz - b["z"]) ** 2 < 4.8 ** 2 for b in buildings):
+                continue
+            if any((wx - sg["x"]) ** 2 + (wz - sg["z"]) ** 2 < 3.6 ** 2 for sg in signs):
+                continue
+            inward_x = -float(r["R"][0]) * side
+            inward_z = -float(r["R"][2]) * side
+            yaw = math.atan2(-inward_z, inward_x)
+            streetlights.append({
+                "kind": "Streetlight_Coastal",
+                "x": round(wx, 3),
+                "y": round(gy, 3),
+                "z": round(wz, 3),
+                "yaw": round(yaw, 4),
+                "scale": 1.0,
+            })
+            break
+        sl_idx += 1
+
     placements = {
         "seaLevelY": SEA_Y,
         "peninsulaBounds": {"x0": X0, "x1": X1, "z0": Z0, "z1": Z1},
@@ -944,11 +1008,12 @@ def build_peninsula_and_placements():
         "signs": signs,
         "pines": pines,
         "shrubs": shrubs,
+        "streetlights": streetlights,
     }
     pl_path = os.path.join(OUT_DIR, "s1-placements.json")
     with open(pl_path, "w", encoding="utf-8") as f:
         json.dump(placements, f, indent=2)
-    print(f"Saved s1-placements.json: {len(buildings)} buildings, {len(signs)} 3D signs, {len(pines)} Blender 3D pines, {len(shrubs)} roadside shrubs")
+    print(f"Saved s1-placements.json: {len(buildings)} buildings, {len(signs)} 3D signs, {len(pines)} Blender 3D pines, {len(shrubs)} roadside shrubs, {len(streetlights)} coastal streetlights")
 
 
 if __name__ == "__main__":

@@ -409,6 +409,7 @@ diffuseColor.rgb=(cTurf*eT+cCliff*eC+cSand*eS+cStone*eV)/eSum;`
       ...(placements.gantry ? [placements.gantry] : []),
       ...(placements.pines || []),
       ...(placements.shrubs || []),
+      ...(placements.streetlights || []),
     ];
     const byKind = new Map();
     for (const item of allItems) {
