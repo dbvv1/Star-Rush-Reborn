@@ -189,9 +189,9 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     let ledMeshRef = null;
     if (!(typeof captureRuntime !== 'undefined' && captureRuntime?.active)) {
       const ledCol = new Collector();
-      box(ledCol, [-1.619, .635, 0], [.018, .024, 1.30], '#ff3850', .005, [0, 0, 0], .98);
+      box(ledCol, [-1.592, .635, 0], [.022, .026, 1.38], '#ff2442', .005, [0, 0, 0], .98);
       for (const side of [-1, 1]) {
-        box(ledCol, [1.624, .47, side * .58], [.088, .022, .25], '#fffaf0', .004, [0, side * -.28, -.12], .99);
+        box(ledCol, [1.624, .47, side * .64], [.090, .024, .26], '#fff6e5', .004, [0, side * -.28, -.12], .99);
       }
       ledMeshRef = ledCol.finish();
       ledMeshRef.unlit = true;
@@ -254,22 +254,14 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     if (tireMeshR) { tireMeshR.pbrRole = 'cartire'; tireMeshR.roughness = .68; }
     for (const w of tires) {
       const side = Math.sign(w.z) || 1;
-      // Flush wide-track GT3 wheel stance (`z = +-0.936m`) + bright machined outer rim flange so multi-spoke forged silver wheels sit proud
-      w.z = side * .936;
+      // Flush widebody GT3 wheel stance (`z = +-0.755m`, outer 330mm slick sidewall at `+-0.920m` tucked 5mm inside `+-0.925m` fender lip — zero protruding detached rings!)
+      w.z = side * .755;
       w.n.children = [];
       if (side < 0 && wheelMeshL) {
-        const lipCol = new Collector();
-        appendDecodedMesh(lipCol, aaaMeshes.car_wheel_l);
-        lipCol.add(torus(.285, .022, 32, 8), translation(0, 0, -.128), '#eef5ff', .96);
-        const wmL = lipCol.finish(); wmL.pbrRole = 'caralloy'; wmL.roughness = .12;
-        w.n.mesh = wmL;
+        w.n.mesh = wheelMeshL;
         if (tireMeshL) w.n.add(new Node(tireMeshL));
       } else if (side > 0 && wheelMeshR) {
-        const lipCol = new Collector();
-        appendDecodedMesh(lipCol, aaaMeshes.car_wheel_r);
-        lipCol.add(torus(.285, .022, 32, 8), translation(0, 0, .128), '#eef5ff', .96);
-        const wmR = lipCol.finish(); wmR.pbrRole = 'caralloy'; wmR.roughness = .12;
-        w.n.mesh = wmR;
+        w.n.mesh = wheelMeshR;
         if (tireMeshR) w.n.add(new Node(tireMeshR));
       } else {
         const wc = new Collector();
@@ -933,14 +925,14 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     const turfCol = new Collector();
     const markCol = new Collector();
 
-    const asphaltWhite = color('#68655f');
+    const asphaltWhite = color('#76726a');
     const drainConcrete = color('#787c84');
     const kerbRed = color('#b53424'), kerbWhite = color('#cfc9bd');
     const concWall = color('#8c8b7e');
-    const turfTint = color('#989688');
+    const turfTint = color('#949284');
     const wearAt = (_s, l) => {
-      const crown = Math.exp(-((l / 5.2) ** 2)) * .05;
-      return clamp(.93 + crown, .90, .99);
+      const groove = Math.exp(-(((Math.abs(l) - 2.4) / 1.9) ** 2)) * .035;
+      return clamp(.96 - groove, .91, .98);
     };
     const pt = (r, l, y) => L(add(add(r.p, mul(r.R, l)), [0, y, 0]));
     const signNodes = [];
@@ -981,8 +973,14 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
         const cc = (j % 2) ? kerbRed : kerbWhite, edge = cc.map(v => v * .76);
         varyQuad(concreteCol, pt(r0, d1, h0), pt(r0, c10, h0), pt(r1, c11, h1), pt(r1, d1, h1), [cc, cc, cc, cc], .18);
         varyQuad(concreteCol, pt(r0, c10, h0), pt(r0, c10, 0), pt(r1, c11, 0), pt(r1, c11, h1), [edge, edge, edge, edge], .10);
-        const endY = raceMode === 'circuit' ? -.42 : -.08;
-        varyQuad(turfCol, pt(r0, c10, .01), pt(r0, side * verge, endY), pt(r1, side * verge, endY), pt(r1, c11, .01), [concWall, turfTint, turfTint, concWall], .03);
+        if (raceMode === 'circuit') {
+          const m1 = side * 11.4, m2 = side * 18.2, m3 = side * 28.5;
+          varyQuad(turfCol, pt(r0, c10, .01), pt(r0, m1, -.22), pt(r1, m1, -.22), pt(r1, c11, .01), [concWall, turfTint, turfTint, concWall], .03);
+          varyQuad(turfCol, pt(r0, m1, -.22), pt(r0, m2, -.78), pt(r1, m2, -.78), pt(r1, m1, -.22), [turfTint, turfTint, turfTint, turfTint], .03);
+          varyQuad(turfCol, pt(r0, m2, -.78), pt(r0, m3, -1.55), pt(r1, m3, -1.55), pt(r1, m2, -.78), [turfTint, concWall, concWall, turfTint], .03);
+        } else {
+          varyQuad(turfCol, pt(r0, c10, .01), pt(r0, side * verge, -.08), pt(r1, side * verge, -.08), pt(r1, c11, .01), [concWall, turfTint, turfTint, concWall], .03);
+        }
       }
     }
 
@@ -1039,10 +1037,10 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     }
 
     if (k === 0) {
-      const r = road(0);
+      const gs = 7.8, rg = road(gs);
       for (let j = 0; j < 14; j++) {
-        const a = atRoad(0, -6.5 + j * 1.0, .062);
-        markCol.add(rounded(.75, .014, .88, .003), trs(L(a), [1, 1, 1], [0, -r.h, 0]), j % 2 ? '#f0ece2' : '#232832', .12);
+        const a = atRoad(gs, -6.5 + j * 1.0, .062);
+        markCol.add(rounded(.75, .014, .88, .003), trs(L(a), [1, 1, 1], [0, -rg.h, 0]), j % 2 ? '#f0ece2' : '#232832', .12);
       }
     }
 
@@ -1081,8 +1079,8 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     if (markMesh.sourceIndices.length) node.add(new Node(markMesh));
 
     if (k === 0) {
-      const r0 = road(0);
-      node.add(new Node(getTimingGantryMesh(), trs(L(atRoad(0, 0, .02)), [1, 1, 1], [0, -r0.h - PI / 2, 0])));
+      const gs = 7.8, rg = road(gs);
+      node.add(new Node(getTimingGantryMesh(), trs(L(atRoad(gs, 0, .02)), [1, 1, 1], [0, -rg.h - PI / 2, 0])));
     }
 
     for (const sign of signNodes) node.add(sign);
@@ -1122,14 +1120,14 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       if (sceneryClear(midS, -25)) {
         const rc = road(midS);
         const yawIn = Math.atan2(rc.R[0], rc.R[2]) + ((k % 3) - 1) * .14;
-        const cn = new Node(cliffKit[k % cliffKit.length], trs(L(atRoad(midS, -26.5 - (k % 2) * 2.5, -.85)), [20 + (k % 2) * 3, 9.5 + (k % 3) * 2.6, 16 + (k % 2) * 3], [0, yawIn, 0]));
+        const cn = new Node(cliffKit[k % cliffKit.length], trs(L(atRoad(midS, -25.5 - (k % 2) * 2.0, -2.15)), [21 + (k % 2) * 3, 11.2 + (k % 3) * 2.4, 17 + (k % 2) * 3], [0, yawIn, 0]));
         cn.decorProp = true;
         node.add(cn);
       }
       if (!inHarborFront && k % 2 === 1 && sceneryClear(midS, 27)) {
         const rc = road(midS);
         const yawIn = Math.atan2(-rc.R[0], -rc.R[2]) + ((k % 3) - 1) * .12;
-        const cn = new Node(cliffKit[(k + 1) % cliffKit.length], trs(L(atRoad(midS, 28.5, -1.15)), [19, 8.8 + (k % 3) * 2.2, 15], [0, yawIn, 0]));
+        const cn = new Node(cliffKit[(k + 1) % cliffKit.length], trs(L(atRoad(midS, 27.5, -2.35)), [20, 10.4 + (k % 3) * 2.0, 16], [0, yawIn, 0]));
         cn.decorProp = true;
         node.add(cn);
       }
@@ -1180,7 +1178,7 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
         const r = mix(mix(.014, .036, shallow), .008, deep);
         const g = mix(mix(.078, .165, shallow), .046, deep);
         const b = mix(mix(.175, .255, shallow), .125, deep);
-        seaData.push(x, 0, z, 0, 1, 0, r, g, b, .86);
+        seaData.push(x, .58, z, 0, 1, 0, r, g, b, .86);
       }
     }
     const stride = N + 1;
@@ -1224,25 +1222,23 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
   if (typeof coastalBackdropIsland === 'function' && aaaMeshes?.rock_09 && aaaMeshes?.rock_face_01) {
     coastalBackdropIsland = function coastalBackdropAAA(_c, center) {
       pendingBackdropSpecs = [];
-      const near = [
-        [.06, 104, 21, 70, 1], [.32, 126, 26, 84, 0], [.58, 110, 20, 68, 1], [.84, 134, 28, 90, 0],
-        [1.54, 118, 23, 78, 1], [1.80, 138, 29, 92, 0], [2.06, 112, 21, 72, 1], [2.32, 130, 27, 86, 0], [2.58, 104, 20, 66, 1], [2.84, 124, 25, 82, 0],
-        [3.68, 116, 22, 78, 1], [3.94, 136, 28, 88, 0], [4.20, 108, 20, 68, 1], [4.46, 128, 26, 84, 0], [4.72, 102, 19, 64, 1],
-        [5.38, 122, 24, 80, 0], [5.64, 106, 20, 68, 1], [5.90, 130, 27, 86, 0],
+      // Grounded coastal sea-stack reef clusters near headlands (eliminates giant 140m floating ocean slabs!)
+      const stacks = [
+        [1.56, 305, 255, 48, 19, 36, 2],
+        [1.86, 325, 272, 54, 22, 42, 3],
+        [2.24, 312, 260, 44, 17, 34, 2],
+        [2.68, 332, 278, 52, 21, 38, 3],
+        [3.52, 318, 268, 46, 18, 35, 2],
+        [3.96, 338, 282, 56, 23, 42, 3],
+        [4.38, 310, 262, 42, 16, 32, 2],
+        [4.74, 328, 274, 50, 20, 38, 3],
       ];
-      for (const [a, w, h, d, v] of near) {
-        if (Math.cos(a) < .5) pendingBackdropSpecs.push([v, center[0] + Math.cos(a) * 388, -1.85, center[2] + Math.sin(a) * 328, w, h, d, a + .55]);
-      }
-      const far = [
-        [.18, 126, 32, 94, 0], [.50, 140, 36, 102, 1], [.86, 120, 30, 88, 0], [1.32, 148, 38, 108, 1],
-        [1.90, 132, 33, 94, 0], [2.40, 142, 37, 102, 1], [2.96, 124, 31, 90, 0], [3.55, 150, 39, 110, 1],
-        [4.10, 134, 34, 96, 0], [4.62, 144, 37, 104, 1], [5.20, 126, 31, 92, 0], [5.78, 150, 40, 112, 1],
-      ];
-      for (const [a, w, h, d, v] of far) {
-        if (Math.cos(a) < .5) pendingBackdropSpecs.push([v, center[0] + Math.cos(a) * 404, -1.95, center[2] + Math.sin(a) * 372, w, h, d, a - .42]);
-      }
-      for (const [a, w, h, d] of [[.70, 72, 9, 52], [1.92, 80, 10, 58], [3.10, 76, 8, 54], [4.34, 84, 10, 60], [5.56, 78, 9, 56]]) {
-        if (Math.cos(a) < .5) pendingBackdropSpecs.push([0, center[0] + Math.cos(a) * 394, -2.25, center[2] + Math.sin(a) * 336, w, h, d, a + .2]);
+      for (const [a, rx, rz, w, h, d, v] of stacks) {
+        if (Math.cos(a) < .35) {
+          const cx = center[0] + Math.cos(a) * rx, cz = center[2] + Math.sin(a) * rz;
+          pendingBackdropSpecs.push([v, cx, -3.1, cz, w, h, d, a + .48]);
+          pendingBackdropSpecs.push([0, cx + Math.cos(a + .9) * (w * .45), -3.3, cz + Math.sin(a + .9) * (d * .45), w * .58, h * .48, d * .56, a - .35]);
+        }
       }
     };
   }
@@ -1256,14 +1252,13 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       const d = landscapeNode.mesh.sourceData;
       for (let i = 0; i < d.length; i += 10) {
         const px = d[i], pz = d[i + 2];
-        const macro = .5 + .25 * Math.sin(px * .031 + pz * .023) + .20 * Math.cos(pz * .041 - px * .019);
-        const shade = .76 + clamp(macro, 0, 1) * .16;
-        // Smooth neutral-warm base vertex tint; per-pixel Height-Winner Splatmap in render-three-island.js handles rock/shore/meadow transitions without Delaunay wedges
+        const macro = .5 + .22 * Math.sin(px * .031 + pz * .023) + .18 * Math.cos(pz * .041 - px * .019);
+        const shade = .78 + clamp(macro, 0, 1) * .14;
+        // Uniform neutral base tint — per-pixel Height-Winner Splatmap handles meadow/basalt transitions without 25m Delaunay polygon wedges
         d[i + 6] = shade * 1.02;
         d[i + 7] = shade * 1.00;
-        d[i + 8] = shade * .94;
+        d[i + 8] = shade * .95;
       }
-      // Remove legacy CanvasTexture foamMesh child (shoreExtra)
       if (Array.isArray(landscapeNode.children)) {
         landscapeNode.children = landscapeNode.children.filter(ch => ch?.mesh?.role !== 'foam' && !ch?.mesh?.foamTexture);
       }
@@ -1272,8 +1267,10 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       for (let t = 0; t + 2 < srcIdx.length; t += 3) {
         const i0 = srcIdx[t] * 10, i1 = srcIdx[t + 1] * 10, i2 = srcIdx[t + 2] * 10;
         const y0 = d[i0 + 1], y1 = d[i1 + 1], y2 = d[i2 + 1];
-        // Strip ALL flat coastalShoreLayers underwater ribbons & submerged shelf triangles (`y <= -0.50`) so seaMesh never z-fights!
-        const submergedRibbon = Math.max(y0, y1, y2) <= -.50;
+        const mx = (d[i0] + d[i1] + d[i2]) / 3, mz = (d[i0 + 2] + d[i1 + 2] + d[i2 + 2]) / 3;
+        const roadDist = spaceModel ? spaceModel.nearest(mx, mz).d : 99;
+        // Strip ALL underwater coastalShoreLayers ribbons (`y <= -0.22`) and outer shoreline shelf polygons so seaMesh (`world y = -0.32`) has ZERO patchwork!
+        const submergedRibbon = Math.max(y0, y1, y2) <= -.22 || (Math.min(y0, y1, y2) <= -.34 && roadDist > 18);
         if (!submergedRibbon) keptIdx.push(srcIdx[t], srcIdx[t + 1], srcIdx[t + 2]);
       }
       landscapeNode.mesh.sourceIndices = srcIdx instanceof Uint16Array ? new Uint16Array(keptIdx) : new Uint32Array(keptIdx);
@@ -1286,7 +1283,7 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       const rockMeshes = getBackdropRockMeshes();
       if (rockMeshes) {
         for (const [v, x, y, z, w, h, dep, turn] of pendingBackdropSpecs) {
-          const rn = new Node(rockMeshes[v % 2], trs([x, y, z], [w, h, dep], [0, turn, 0]));
+          const rn = new Node(rockMeshes[v % rockMeshes.length], trs([x, y, z], [w, h, dep], [0, turn, 0]));
           rn.shadow = true;
           landscapeNode.add(rn);
         }

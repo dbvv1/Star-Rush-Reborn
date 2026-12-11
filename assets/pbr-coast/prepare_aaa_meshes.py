@@ -206,12 +206,12 @@ def warp_car_coords(pos: np.ndarray, nrm: np.ndarray) -> tuple[np.ndarray, np.nd
         ),
     )
     sy = cy * 0.82 + 0.0953
-    sz = -cx * (0.83 / 0.980)
+    sz = -cx * (0.925 / 0.980)
 
     nx, ny, nz = nrm[:, 0], nrm[:, 1], nrm[:, 2]
     snx = nz / 0.76
     sny = ny / 0.82
-    snz = -nx / 0.847
+    snz = -nx / 0.944
     nl = np.sqrt(snx * snx + sny * sny + snz * snz)
     out_p = np.column_stack([sx, sy, sz]).astype(np.float32)
     out_n = np.column_stack([snx / np.maximum(nl, 1e-8), sny / np.maximum(nl, 1e-8), snz / np.maximum(nl, 1e-8)]).astype(np.float32)
@@ -300,128 +300,217 @@ def merge_parts(parts: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray
     )
 
 
+def loft_solid(rings: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    """Closed, outward-wound solid lofted through equally sized rings (end caps fanned from each ring centroid)."""
+    rings = [np.asarray(r, dtype=np.float64) for r in rings]
+    m = len(rings[0])
+    pos = np.vstack(rings)
+    tris = []
+    for s in range(len(rings) - 1):
+        a, b = s * m, (s + 1) * m
+        for k in range(m):
+            kn = (k + 1) % m
+            tris.append((a + k, b + k, b + kn))
+            tris.append((a + k, b + kn, a + kn))
+    c0, c1 = len(pos), len(pos) + 1
+    pos = np.vstack([pos, rings[0].mean(axis=0), rings[-1].mean(axis=0)])
+    last = (len(rings) - 1) * m
+    for k in range(m):
+        kn = (k + 1) % m
+        tris.append((c0, k, kn))
+        tris.append((c1, last + kn, last + k))
+    t = np.array(tris, dtype=np.int64)
+    vol = np.einsum("ij,ij->i", pos[t[:, 0]], np.cross(pos[t[:, 1]], pos[t[:, 2]])).sum() / 6.0
+    if vol < 0.0:
+        t = t[:, [0, 2, 1]]
+    return pos, t
+
+
+def crease_smooth(pos: np.ndarray, tris: np.ndarray, pal: int | np.ndarray, crease_deg: float = 40.0) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Unroll to per-corner vertices; normals average only adjacent faces within `crease_deg` (crisp edges, smooth curvature)."""
+    pos = np.asarray(pos, dtype=np.float64)
+    tris = np.asarray(tris, dtype=np.int64).reshape((-1, 3))
+    fn = np.cross(pos[tris[:, 1]] - pos[tris[:, 0]], pos[tris[:, 2]] - pos[tris[:, 0]])
+    fu = fn / np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-14)
+    adj: dict[int, list[int]] = {}
+    for t, tri in enumerate(tris):
+        for v in tri:
+            adj.setdefault(int(v), []).append(t)
+    thr = np.cos(np.radians(crease_deg))
+    out_p = np.zeros((len(tris) * 3, 3), dtype=np.float64)
+    out_n = np.zeros_like(out_p)
+    for t, tri in enumerate(tris):
+        for c, v in enumerate(tri):
+            fs = np.array(adj[int(v)])
+            sel = fs[(fu[fs] @ fu[t]) > thr]
+            n = fn[sel].sum(axis=0) if len(sel) else fn[t]
+            out_p[t * 3 + c] = pos[v]
+            out_n[t * 3 + c] = n / max(float(np.linalg.norm(n)), 1e-14)
+    pal_arr = np.full(len(out_p), pal, dtype=np.uint8) if np.isscalar(pal) else np.repeat(np.asarray(pal, dtype=np.uint8), 3)
+    return out_p.astype(np.float32), out_n.astype(np.float32), pal_arr, np.arange(len(out_p), dtype=np.int64)
+
+
+def catmull_rom(pts: np.ndarray, per_seg: int) -> np.ndarray:
+    p = np.vstack([2 * pts[0] - pts[1], pts, 2 * pts[-1] - pts[-2]])
+    out = []
+    for i in range(1, len(p) - 2):
+        for j in range(per_seg):
+            t = j / per_seg
+            out.append(0.5 * ((2 * p[i]) + (-p[i - 1] + p[i + 1]) * t + (2 * p[i - 1] - 5 * p[i] + 4 * p[i + 1] - p[i + 2]) * t * t + (-p[i - 1] + 3 * p[i] - 3 * p[i + 1] + p[i + 2]) * t ** 3))
+    out.append(pts[-1])
+    return np.array(out)
+
+
+def gt3_wing_profile(chord: float = 0.34, camber: float = 0.048, thick: float = 0.028, gurney: float = 0.018) -> np.ndarray:
+    """24 (x_from_trailing_edge, y) points: deeply cambered inverted (downforce) airfoil with an upturned Gurney flap."""
+    def cam(u):
+        return -camber * 4.0 * u * (1.0 - u)
+
+    def half_t(u):
+        x = 1.0 - u
+        yt = 5.0 * (0.2969 * np.sqrt(x) - 0.1260 * x - 0.3516 * x * x + 0.2843 * x ** 3 - 0.1036 * x ** 4)
+        return 0.8 * thick * yt / 0.4985
+
+    pts = [(0.0, gurney), (0.006 * chord, gurney)]
+    for j in range(11):
+        u = 0.03 + 0.97 * 0.5 * (1.0 - np.cos(np.pi * j / 10.0))
+        pts.append((u * chord, float(cam(u) + half_t(u))))
+    for j in range(1, 12):
+        u = 0.5 * (1.0 + np.cos(np.pi * j / 11.0))
+        pts.append((u * chord, float(cam(u) - 0.62 * half_t(u))))
+    return np.array(pts, dtype=np.float64)
+
+
 def build_swan_neck_gt3_wing() -> list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
-    """Build a sculpted 3D cambered NACA airfoil GT3 rear wing with unmistakable overhead swan-neck gooseneck pylons."""
+    """Cambered 24-point x 17-station carbon mainplane + swept endplates + thick overhead swan-neck pylons."""
     parts: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
-
-    # 1. Swept cambered 3D airfoil mainplane across 9 spanwise stations z in [-0.84, +0.84]
-    n_prof = 14
-    prof = []
-    for k in range(n_prof):
-        ang = (2.0 * np.pi * k) / n_prof
-        # u in [0, 1] from trailing edge (0) to leading edge (1) and back
-        u = 0.5 * (1.0 - np.cos(ang))
-        camber = 0.036 * np.sin(np.pi * u)
-        thick = 0.022 * (np.sqrt(np.maximum(u, 1e-4)) * (1.0 - 0.72 * u))
-        upper = np.sin(ang) >= 0.0
-        y_local = camber + (thick if upper else -thick * 0.65)
-        prof.append((u, y_local))
-
-    z_stations = np.array([-0.84, -0.62, -0.36, -0.14, 0.0, 0.14, 0.36, 0.62, 0.84], dtype=np.float32)
-    w_pos, w_idx = [], []
-    aoa = 0.14  # aggressive GT3 downforce angle of attack
+    aoa = 0.14
     ca, sa = np.cos(aoa), np.sin(aoa)
-    for zi in z_stations:
-        az = abs(float(zi))
-        chord = 0.31 - 0.035 * (az / 0.84) ** 2
-        x_te = -1.595 - 0.045 * (1.0 - (az / 0.84) ** 2)
-        y_base = 1.135 + 0.024 * (az / 0.84) ** 2
-        for u, yl in prof:
-            dx_c = u * chord
-            wx = x_te + dx_c * ca - yl * sa
-            wy = y_base - dx_c * sa + yl * ca
-            w_pos.append([wx, wy, float(zi)])
-    for s in range(len(z_stations) - 1):
-        b0, b1 = s * n_prof, (s + 1) * n_prof
-        for k in range(n_prof):
-            kn = (k + 1) % n_prof
-            w_pos_idx = [b0 + k, b1 + k, b1 + kn, b0 + k, b1 + kn, b0 + kn]
-            w_idx.extend(w_pos_idx)
-    wp_arr = np.array(w_pos, dtype=np.float32)
-    wi_arr = np.array(w_idx, dtype=np.int64)
-    wn_arr = np.zeros_like(wp_arr, dtype=np.float64)
-    tris = wi_arr.reshape((-1, 3))
-    fn = np.cross(wp_arr[tris[:, 1]] - wp_arr[tris[:, 0]], wp_arr[tris[:, 2]] - wp_arr[tris[:, 0]])
-    for k in range(3):
-        for c in range(3):
-            wn_arr[:, c] += np.bincount(tris[:, k], weights=fn[:, c], minlength=len(wp_arr))
-    wn_arr /= np.maximum(np.linalg.norm(wn_arr, axis=1, keepdims=True), 1e-8)
-    parts.append((wp_arr, wn_arr.astype(np.float32), np.full(len(wp_arr), 6, dtype=np.uint8), wi_arr))
+    prof = gt3_wing_profile()
+    z_stations = np.linspace(-0.86, 0.86, 17)
+    hook_x, hook_y = -1.50, 1.155
 
-    # 2. Overhead curved Gooseneck Swan-Neck Pylons (arching UP to y=1.255m OVER the top of the wing!)
-    swan_curve = [
-        (-1.12, 0.80, 0.085),
-        (-1.17, 0.90, 0.074),
-        (-1.23, 1.02, 0.066),
-        (-1.29, 1.14, 0.060),
-        (-1.34, 1.225, 0.056),
-        (-1.39, 1.255, 0.054),
-        (-1.44, 1.242, 0.052),
-        (-1.47, 1.200, 0.048),
-        (-1.46, 1.135, 0.052),
-    ]
+    def wing_rings(y_base: float) -> list[np.ndarray]:
+        rings = []
+        for zi in z_stations:
+            t = (abs(float(zi)) / 0.86) ** 2
+            x_te = -1.640 + 0.030 * t
+            yb = y_base + 0.012 * t
+            wx = x_te + prof[:, 0] * ca - prof[:, 1] * sa
+            wy = yb - prof[:, 0] * sa + prof[:, 1] * ca
+            rings.append(np.column_stack([wx, wy, np.full(len(prof), zi)]))
+        return rings
+
+    # Land the pylon hook exactly on the mainplane upper surface: shift the wing so top surface at x=hook_x is hook_y.
+    probe = wing_rings(1.18)[len(z_stations) // 2 + 4]
+    up = probe[2:13]
+    order = np.argsort(up[:, 0])
+    y_top = float(np.interp(hook_x, up[order, 0], up[order, 1]))
+    y_base = 1.18 + (hook_y - y_top)
+
+    wp, wt = loft_solid(wing_rings(y_base))
+    parts.append(crease_smooth(wp, wt, 6, 38.0))
+
+    # Swept sculpted carbon endplates (x -1.24..-1.70, y 0.95..1.28, 18 mm thick) hugging the wing tips.
+    poly = np.array([[-1.285, 0.975], [-1.690, 0.985], [-1.705, 1.285], [-1.335, 1.270], [-1.240, 1.130]], dtype=np.float64)
     for side in (-1.0, 1.0):
-        zc = side * 0.36
-        p_pos, p_idx = [], []
-        for cx, cy, chord in swan_curve:
-            half_t = 0.017
-            ring = [
-                [cx + chord * 0.55, cy, zc],
-                [cx + chord * 0.20, cy + 0.016, zc + half_t],
-                [cx - chord * 0.45, cy + 0.012, zc + half_t * 0.85],
-                [cx - chord * 0.55, cy, zc],
-                [cx - chord * 0.45, cy - 0.012, zc - half_t * 0.85],
-                [cx + chord * 0.20, cy - 0.016, zc - half_t],
-            ]
-            p_pos.extend(ring)
-        nr = 6
-        for s in range(len(swan_curve) - 1):
-            a0, a1 = s * nr, (s + 1) * nr
-            for k in range(nr):
-                kn = (k + 1) % nr
-                p_idx.extend([a0 + k, a1 + k, a1 + kn, a0 + k, a1 + kn, a0 + kn])
-        pp = np.array(p_pos, dtype=np.float32)
-        pi = np.array(p_idx, dtype=np.int64)
-        pn = np.zeros_like(pp, dtype=np.float64)
-        pt = pi.reshape((-1, 3))
-        pfn = np.cross(pp[pt[:, 1]] - pp[pt[:, 0]], pp[pt[:, 2]] - pp[pt[:, 0]])
-        for k in range(3):
-            for c in range(3):
-                pn[:, c] += np.bincount(pt[:, k], weights=pfn[:, c], minlength=len(pp))
-        pn /= np.maximum(np.linalg.norm(pn, axis=1, keepdims=True), 1e-8)
-        # Machined bright titanium-silver upper gooseneck arch (pal=8) so swan-neck silhouette pops unmistakably!
-        pal_p = np.where(pp[:, 1] > 1.04, 8, 6).astype(np.uint8)
-        parts.append((pp, pn.astype(np.float32), pal_p, pi))
+        z_in, z_out = (0.86, 0.878) if side > 0 else (-0.878, -0.86)
+        r0 = np.column_stack([poly, np.full(len(poly), z_in)])
+        r1 = np.column_stack([poly, np.full(len(poly), z_out)])
+        ep, et = loft_solid([r0, r1])
+        parts.append(crease_smooth(ep, et, 6, 30.0))
 
-        # Sculpted swept GT3 carbon endplates at z = +-0.848
-        ze = side * 0.848
-        ht = 0.009 * side
-        ep_quad = np.array(
-            [
-                [-1.25, 1.22, ze + ht], [-1.66, 1.25, ze + ht], [-1.69, 0.99, ze + ht], [-1.31, 0.97, ze + ht],
-                [-1.25, 1.22, ze - ht], [-1.66, 1.25, ze - ht], [-1.69, 0.99, ze - ht], [-1.31, 0.97, ze - ht],
-            ],
-            dtype=np.float32,
-        )
-        ep_faces = [
-            (0, 1, 2), (0, 2, 3), (4, 6, 5), (4, 7, 6),
-            (0, 4, 5), (0, 5, 1), (1, 5, 6), (1, 6, 2),
-            (2, 6, 7), (2, 7, 3), (3, 7, 4), (3, 4, 0),
-        ]
-        if side < 0:
-            ep_faces = [(a, c, b) for a, b, c in ep_faces]
-        ei = np.array(ep_faces, dtype=np.int64).reshape(-1)
-        en = np.zeros_like(ep_quad, dtype=np.float64)
-        et = ei.reshape((-1, 3))
-        efn = np.cross(ep_quad[et[:, 1]] - ep_quad[et[:, 0]], ep_quad[et[:, 2]] - ep_quad[et[:, 0]])
-        for k in range(3):
-            for c in range(3):
-                en[:, c] += np.bincount(et[:, k], weights=efn[:, c], minlength=len(ep_quad))
-        en /= np.maximum(np.linalg.norm(en, axis=1, keepdims=True), 1e-8)
-        parts.append((ep_quad, en.astype(np.float32), np.full(len(ep_quad), 6, dtype=np.uint8), ei))
-
+    # Thick gooseneck pylons: rise from the rear deck, arch over the leading edge to y=1.295, hook down onto the plane.
+    ctrl = np.array(
+        [[-1.080, 0.790], [-1.120, 0.930], [-1.190, 1.080], [-1.270, 1.205], [-1.335, 1.280],
+         [-1.410, 1.295], [-1.470, 1.255], [-1.505, 1.195], [hook_x - 0.008, hook_y - 0.006]],
+        dtype=np.float64,
+    )
+    curve = catmull_rom(ctrl, 7)
+    tang = np.gradient(curve, axis=0)
+    tang /= np.maximum(np.linalg.norm(tang, axis=1, keepdims=True), 1e-9)
+    half_t = 0.024
+    ring_ang = np.linspace(0.0, 2.0 * np.pi, 10, endpoint=False)
+    for side in (-1.0, 1.0):
+        zc = side * 0.34
+        rings = []
+        for i, (cx, cy) in enumerate(curve):
+            f = i / (len(curve) - 1)
+            chord = 0.095 + (0.068 - 0.095) * f
+            nrm2 = np.array([-tang[i, 1], tang[i, 0]])
+            ring = []
+            for a in ring_ang:
+                fa = np.cos(a) * 0.5 * chord
+                lat = np.sin(a) * half_t * (1.0 - 0.30 * max(0.0, -np.cos(a)))
+                ring.append([cx + nrm2[0] * fa, cy + nrm2[1] * fa, zc + lat])
+            rings.append(ring)
+        pp, pt = loft_solid(rings)
+        pal = np.where(pp[pt][:, :, 1].mean(axis=1) > 1.04, 8, 6).astype(np.uint8)
+        parts.append(crease_smooth(pp, pt, pal, 55.0))
     return parts
 
+
+def build_gt3_tire(half_w: float, radius: float = 0.378, n_around: int = 96) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Procedural revolved low-profile slick: round shoulders and sidewalls, no polygonal source facets (hub at origin, axle = z)."""
+    side = np.array(
+        [(0.286, 0.80), (0.296, 0.90), (0.312, 0.965), (0.334, 0.995), (0.354, 0.975), (0.369, 0.915), (0.376, 0.80), (radius - 0.0006, 0.62), (radius, 0.36), (radius + 0.0007, 0.12)],
+        dtype=np.float64,
+    )
+    prof = np.vstack([side * [1.0, -1.0], [radius + 0.0007, 0.0], side[::-1] * [1.0, 1.0]])
+    prof = prof[np.r_[True, np.any(np.abs(np.diff(prof, axis=0)) > 1e-9, axis=1)]]
+    pts = np.column_stack([prof[:, 0], prof[:, 1] * half_w])
+    d = np.gradient(pts, axis=0)
+    prof_n = np.column_stack([d[:, 1], -d[:, 0]])
+    prof_n /= np.maximum(np.linalg.norm(prof_n, axis=1, keepdims=True), 1e-12)
+    m = len(pts)
+    phi = np.linspace(0.0, 2.0 * np.pi, n_around, endpoint=False)
+    pos = np.zeros((m * n_around, 3))
+    nrm = np.zeros_like(pos)
+    for i in range(m):
+        sl = slice(i * n_around, (i + 1) * n_around)
+        pos[sl, 0] = pts[i, 0] * np.cos(phi)
+        pos[sl, 1] = pts[i, 0] * np.sin(phi)
+        pos[sl, 2] = pts[i, 1]
+        nrm[sl, 0] = prof_n[i, 0] * np.cos(phi)
+        nrm[sl, 1] = prof_n[i, 0] * np.sin(phi)
+        nrm[sl, 2] = prof_n[i, 1]
+    tris = []
+    for i in range(m - 1):
+        for j in range(n_around):
+            jn = (j + 1) % n_around
+            a, b, c, e = i * n_around + j, i * n_around + jn, (i + 1) * n_around + j, (i + 1) * n_around + jn
+            tris.append((a, c, e))
+            tris.append((a, e, b))
+    t = np.array(tris, dtype=np.int64)
+    fn = np.cross(pos[t[:, 1]] - pos[t[:, 0]], pos[t[:, 2]] - pos[t[:, 0]])
+    # winding must agree with the analytic outward profile normal on the tread
+    tread = np.abs(pos[t[:, 0], 2]) < 0.05
+    if float(np.einsum("ij,ij->i", fn[tread], nrm[t[tread, 0]]).sum()) < 0.0:
+        t = t[:, [0, 2, 1]]
+    return pos.astype(np.float32), nrm.astype(np.float32), np.full(len(pos), 12, dtype=np.uint8), t.reshape(-1)
+
+def build_wheel_arch_shells(arch_r: float = 0.40) -> list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
+    """Opaque dark (pal 7) wheel-arch housings: cylindrical upper shell + inner bulkhead, double sided, no see-through gaps."""
+    parts = []
+    ang = np.radians(np.linspace(-14.0, 194.0, 27))
+    for xc, yc in ((1.06, 0.37), (-1.02, 0.38)):
+        for side in (-1.0, 1.0):
+            z_in, z_out = side * 0.50, side * 1.00
+            rings = []
+            for z in (z_in, z_out):
+                rings.append(np.column_stack([xc + arch_r * np.cos(ang), yc + arch_r * np.sin(ang), np.full(len(ang), z)]))
+            n_a = len(ang)
+            pos = np.vstack(rings + [np.array([[xc, yc, z_in]])])
+            tris = []
+            for k in range(n_a - 1):
+                tris.append((k, n_a + k, n_a + k + 1))
+                tris.append((k, n_a + k + 1, k + 1))
+                tris.append((2 * n_a, k + 1, k))  # inner bulkhead fan
+            t = np.array(tris, dtype=np.int64)
+            both = np.vstack([t, t[:, [0, 2, 1]]])
+            p, n, pl, ix = crease_smooth(pos, both, 7, 20.0)
+            parts.append((p, n, pl, ix))
+    return parts
 
 def extract_car_meshes(gltf: dict, bin_buf: bytes) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
     wm = compute_world_matrices(gltf)
@@ -484,15 +573,19 @@ def extract_car_meshes(gltf: dict, bin_buf: bytes) -> dict[str, tuple[np.ndarray
             else:
                 carbon_parts.append((sp, sn, np.full(len(sp), 6, dtype=np.uint8), sidx))
 
-    # Add stationary Brembo brake calipers (`Wheel*BrakePad`: nodes 82, 87, 92, 97) pushed out +0.075m to match wide GT stance
+    # Stationary gold Brembo calipers (`Wheel*BrakePad`: nodes 82, 87, 92, 97): re-centre laterally inside the rim barrel (|z| = 0.785 m hub plane)
     for cal_ni in (82, 87, 92, 97):
-        for prim in gltf["meshes"][gltf["nodes"][cal_ni]["mesh"]]["primitives"]:
-            sp, sn, sidx = transform_prim(cal_ni, prim)
+        cal_prims = [transform_prim(cal_ni, prim) for prim in gltf["meshes"][gltf["nodes"][cal_ni]["mesh"]]["primitives"]]
+        z_all = np.concatenate([sp[:, 2] for sp, _, _ in cal_prims])
+        z_mid = 0.5 * float(z_all.min() + z_all.max())
+        dz = np.sign(z_mid) * 0.755 - z_mid
+        for sp, sn, sidx in cal_prims:
             sp = sp.copy()
-            sp[:, 2] += np.sign(sp[:, 2]) * 0.075
+            sp[:, 2] += dz
             carbon_parts.append((sp, sn, np.full(len(sp), 11, dtype=np.uint8), sidx))
 
     carbon_parts.extend(build_swan_neck_gt3_wing())
+    carbon_parts.extend(build_wheel_arch_shells())
 
     # Extract left forged alloy rim + brake rotor (`car_wheel_l`) & matte vulcanized tire (`car_tire_l`); right side mirrored at runtime!
     rim_parts, tire_parts = [], []
@@ -511,7 +604,7 @@ def extract_car_meshes(gltf: dict, bin_buf: bytes) -> dict[str, tuple[np.ndarray
             if np.linalg.det(m[:3, :3]) < 0:
                 idx = idx.reshape((-1, 3))[:, [0, 2, 1]].reshape(-1)
             r_scale = 0.378 / 0.3838
-            w_scale = 0.50
+            w_scale = 0.56
             wx = (wpos[:, 2] - cz_center) * r_scale
             wy = (wpos[:, 1] - 0.3838) * r_scale
             wz = -(wpos[:, 0] - cx_center) * w_scale
@@ -531,13 +624,16 @@ def extract_car_meshes(gltf: dict, bin_buf: bytes) -> dict[str, tuple[np.ndarray
             else:
                 rim_parts.append(part)
 
+    # Source tyre is a ~200-vertex octagonal hull: replace with a smooth revolved GT3 slick matched to the scaled rim width.
+    tire_parts = [build_gt3_tire(0.5 * (1.271 - 0.68) * w_scale)]
+
     return {
         # Smooth Class-A automotive shading (`normal_res=0.88` welds continuous body curvature while keeping sharp >60deg panel creases!)
-        "car_paint": decimate_crease_aware(*merge_parts(paint_parts), grid_res=78, normal_res=0.88),
-        "car_glass": decimate_crease_aware(*merge_parts(glass_parts), grid_res=58, normal_res=0.88),
-        "car_carbon": decimate_crease_aware(*merge_parts(carbon_parts), grid_res=48, normal_res=1.6),
-        "car_wheel_l": decimate_crease_aware(*merge_parts(rim_parts), grid_res=32, normal_res=2.4),
-        "car_tire_l": decimate_crease_aware(*merge_parts(tire_parts), grid_res=20, normal_res=1.8),
+        "car_paint": decimate_crease_aware(*merge_parts(paint_parts), grid_res=172, normal_res=2.4),
+        "car_glass": decimate_crease_aware(*merge_parts(glass_parts), grid_res=135, normal_res=2.0),
+        "car_carbon": decimate_crease_aware(*merge_parts(carbon_parts), grid_res=115, normal_res=2.2),
+        "car_wheel_l": decimate_crease_aware(*merge_parts(rim_parts), grid_res=56, normal_res=2.6),
+        "car_tire_l": decimate_crease_aware(*merge_parts(tire_parts), grid_res=44, normal_res=2.2),
     }
 
 
@@ -600,7 +696,7 @@ def extract_polyhaven_pine_tree(gltf_path: Path, bin_path: Path) -> tuple[np.nda
                 parts.append((np.column_stack([rx, ry, rz]).astype(np.float32), np.column_stack([rnx, nrm[:, 1], rnz]).astype(np.float32), pal, idx))
             else:
                 # Subsample dense 130k-vert scanned pine needles cleanly by triangle stride before crease-aware decimation
-                tri = idx.reshape((-1, 3))[::18].reshape(-1)
+                tri = idx.reshape((-1, 3))[::7].reshape(-1)
                 used = np.unique(tri)
                 remap = np.full(len(pos), -1, dtype=np.int64)
                 remap[used] = np.arange(len(used))
@@ -609,7 +705,7 @@ def extract_polyhaven_pine_tree(gltf_path: Path, bin_path: Path) -> tuple[np.nda
                 rel_y = (sp[:, 1] - sp[:, 1].min()) / max(1e-4, float(sp[:, 1].max() - sp[:, 1].min()))
                 pal = np.where((rel_y > 0.62) & (sn[:, 1] > 0.15), 16, np.where(rel_y > 0.28, 17, 18)).astype(np.uint8)
                 parts.append((sp, sn, pal, remap[tri]))
-    return decimate_crease_aware(*merge_parts(parts), grid_res=24, normal_res=1.1)
+    return decimate_crease_aware(*merge_parts(parts), grid_res=32, normal_res=1.1)
 
 
 def extract_polyhaven_shrub(gltf_path: Path, bin_path: Path, target_h: float = 0.68, grid_res: int = 18) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -711,10 +807,10 @@ def main() -> None:
 
     car_gltf, car_bin = load_glb(car_glb)
     meshes = extract_car_meshes(car_gltf, car_bin)
-    meshes["rock_09"] = extract_polyhaven_rock(r09_gltf, r09_bin, grid_res=14)
-    meshes["rock_face_01"] = extract_polyhaven_rock(rf1_gltf, rf1_bin, grid_res=15)
-    meshes["coastal_cliff_01"] = extract_polyhaven_rock(cc1_gltf, cc1_bin, grid_res=10)
-    meshes["rock_cliff_02"] = extract_polyhaven_rock(nc1_gltf, nc1_bin, grid_res=11)
+    meshes["rock_09"] = extract_polyhaven_rock(r09_gltf, r09_bin, grid_res=24)
+    meshes["rock_face_01"] = extract_polyhaven_rock(rf1_gltf, rf1_bin, grid_res=26)
+    meshes["coastal_cliff_01"] = extract_polyhaven_rock(cc1_gltf, cc1_bin, grid_res=18)
+    meshes["rock_cliff_02"] = extract_polyhaven_rock(nc1_gltf, nc1_bin, grid_res=20)
     meshes["pine_tree_cc0"] = extract_polyhaven_pine_tree(ps_gltf, ps_bin)
     meshes["shrub_02"] = extract_polyhaven_shrub(sh2_gltf, sh2_bin, target_h=0.92, grid_res=10)
     meshes["shrub_03"] = extract_polyhaven_shrub(sh3_gltf, sh3_bin, target_h=0.62, grid_res=15)

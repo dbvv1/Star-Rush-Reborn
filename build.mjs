@@ -1,6 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {readFileSync,writeFileSync,mkdirSync,cpSync,rmSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const isMainBuild=Boolean(process.argv[1]&&(import.meta.url===pathToFileURL(process.argv[1]).href||Boolean(process.env.STAR_RUSH_SIGNBOARD_VARIANT)));
@@ -90,14 +91,16 @@ mkdirSync('dist/client/legacy',{recursive:true});writeFileSync('dist/client/lega
 // Isolated playable side route: does not replace the road or legacy runtime.
 execFileSync(process.execPath,['experiments/rapier-road-comparison/build.mjs'],{stdio:'inherit'});
 mkdirSync('dist/client/rapier',{recursive:true});
-const rapierFiles={};
+const rapierFiles={};let rapierGzB64='';
 for(const file of ['index.html','comparison.js','THIRD_PARTY_NOTICES.txt']){
  const content=read('experiments/rapier-road-comparison/dist/'+file);
  writeFileSync('dist/client/rapier/'+file,content);
- rapierFiles['/rapier/'+file]=content;
+ // comparison.js dominates the size: embed it gzip-compressed and stream-inflate on demand to stay inside the Worker size budget.
+ if(file==='comparison.js')rapierGzB64=gzipSync(Buffer.from(content,'utf8'),{level:9}).toString('base64');
+ else rapierFiles['/rapier/'+file]=content;
 }
-const rapierHandler=`const RAPIER_FILES=${JSON.stringify(rapierFiles)};
-const serveRapier=request=>{const path=new URL(request.url).pathname;if(path==='/rapier')return new Response(null,{status:302,headers:{location:'/rapier/'}});const key=path==='/rapier/'?'/rapier/index.html':path;if(!Object.hasOwn(RAPIER_FILES,key))return null;if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405,headers:{allow:'GET, HEAD'}});return new Response(request.method==='HEAD'?null:RAPIER_FILES[key],{headers:{'content-type':key.endsWith('.html')?'text/html; charset=utf-8':key.endsWith('.js')?'text/javascript; charset=utf-8':'text/plain; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff'}});};\n`;
+const rapierHandler=`const RAPIER_FILES=${JSON.stringify(rapierFiles)};const RAPIER_GZ_B64=${JSON.stringify(rapierGzB64)};let rapierGzBytes=null;
+const serveRapier=request=>{const path=new URL(request.url).pathname;if(path==='/rapier')return new Response(null,{status:302,headers:{location:'/rapier/'}});const key=path==='/rapier/'?'/rapier/index.html':path;const compressed=key==='/rapier/comparison.js';if(!compressed&&!Object.hasOwn(RAPIER_FILES,key))return null;if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405,headers:{allow:'GET, HEAD'}});const headers={'content-type':key.endsWith('.html')?'text/html; charset=utf-8':key.endsWith('.js')?'text/javascript; charset=utf-8':'text/plain; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff'};if(request.method==='HEAD')return new Response(null,{headers});if(!compressed)return new Response(RAPIER_FILES[key],{headers});if(!rapierGzBytes){const bin=atob(RAPIER_GZ_B64);rapierGzBytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)rapierGzBytes[i]=bin.charCodeAt(i);}return new Response(new Blob([rapierGzBytes]).stream().pipeThrough(new DecompressionStream('gzip')),{headers});};\n`;
 const worker='const PAGE='+JSON.stringify(page)+';\nconst GAME='+JSON.stringify(game)+';\nconst ROAD_PAGE='+JSON.stringify(roadPage)+';\nconst ROAD_GAME='+(roadGame===game?'GAME':JSON.stringify(roadGame))+';\nconst LEGACY_PAGE='+JSON.stringify(legacyPage)+';\nconst LEGACY_GAME='+(drivingModel==='legacy'?'GAME':JSON.stringify(legacyGame))+';\nconst COURSE_ARTWORK='+JSON.stringify(courseArtwork.assets)+';\nconst PBR_HDR_ARTWORK='+JSON.stringify(pbrCoastArtwork.hdrAssets)+';\nconst IMPACT_AUDIO='+JSON.stringify(impactArtwork.assets)+';\n'+rapierHandler+read('worker/rooms.js')+'\n'+read('worker/api.js').replace('async fetch(request,env){','async fetch(request,env){const side=serveRapier(request);if(side)return side;');writeFileSync('dist/server/index.js',worker);writeFileSync('worker/index.js',worker);cpSync('.openai/hosting.json','dist/.openai/hosting.json');cpSync('drizzle','dist/drizzle',{recursive:true});console.log('Reborn built: '+Math.round(game.length/1024)+' KB client, '+Object.keys(courseArtwork.client).length+' course illustrations');
 
 }

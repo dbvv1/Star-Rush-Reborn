@@ -119,8 +119,9 @@ def audit() -> dict:
             issues.append(f"Linear data texture {meta['file']} must use lossless VP8L chunk")
 
     norm_res = recipe.get("normalOrmResolution", [res_w, res_h])
-    norm_w, norm_h = int(norm_res[0]), int(norm_res[1])
     for mat in ("asphalt", "concrete", "rock", "turf"):
+        m_norm = recipe.get("sources", {}).get(mat, {}).get("normalOrmResolution", norm_res)
+        norm_w, norm_h = int(m_norm[0]), int(m_norm[1])
         im_a = np.asarray(Image.open(ROOT / f"{mat}-albedo.webp").convert("RGB"))
         im_n = np.asarray(Image.open(ROOT / f"{mat}-normal.webp").convert("RGB"))
         im_o = np.asarray(Image.open(ROOT / f"{mat}-orm.webp").convert("RGB"))

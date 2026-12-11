@@ -1,7 +1,7 @@
 {
   "pipeline": "gemini-3-nano-banana-a1dbv-wave-aaa1-hdr-v3",
   "license": "CC0-1.0",
-  "recipeSha256": "6c47f5d22f10683b037b55ba243f051426bb9ef09361c54d19db7f9cb39e387f",
+  "recipeSha256": "c08dc7717106bc586f68f8c0f28679584fbdf462a6621655537cbc83e7a5529b",
   "targetLook": {
     "file": "target-look.webp",
     "sha256": "9a9c36404dbc53ad024e653d72579b73737d7e779d3d12146e20d4d80209d6bf",
@@ -12,8 +12,8 @@
   "runtimeAssets": {
     "asphalt-albedo": {
       "file": "asphalt-albedo.webp",
-      "sha256": "77697b0add2cc94b9f3a728e7dd83fd55fcfdde66af5e68032a551e5831b667d",
-      "bytes": 36006,
+      "sha256": "88590fa01311ea951db9dc79e45b21870b33f4a5b8cb9fec37d2e9bc18bb910e",
+      "bytes": 52694,
       "width": 512,
       "height": 512,
       "colorSpace": "srgb",
@@ -21,19 +21,19 @@
     },
     "asphalt-normal": {
       "file": "asphalt-normal.webp",
-      "sha256": "9d12eb15f99be9bcb520520a320cadeb4d5116421586def2868b8a80bbd161a1",
-      "bytes": 94366,
-      "width": 256,
-      "height": 256,
+      "sha256": "a790e5fc41ec55d3437c67010c28637c44211be809105665d3ef6770f9fb6368",
+      "bytes": 317852,
+      "width": 512,
+      "height": 512,
       "colorSpace": "linear",
       "mime": "image/webp"
     },
     "asphalt-orm": {
       "file": "asphalt-orm.webp",
-      "sha256": "dd37197842b972eafb22b05418e3ba036c7f8bfdcb816d29c36d3d8d5235171c",
-      "bytes": 56114,
-      "width": 256,
-      "height": 256,
+      "sha256": "6c9f27074e58effa63a7589776b5a6405d13840e76ed760d12348dc5297fab3a",
+      "bytes": 173056,
+      "width": 512,
+      "height": 512,
       "colorSpace": "linear",
       "mime": "image/webp"
     },
@@ -120,10 +120,10 @@
     },
     "water-normal": {
       "file": "water-normal.webp",
-      "sha256": "bde87ba8a33429b94ee883f1bbecfe3f37aabf5764e34ef1f67cd196e27ba37c",
-      "bytes": 180608,
-      "width": 512,
-      "height": 512,
+      "sha256": "a7f13ce79f901283a11c3cf025b7c19f838f5d1b39da1870fee0b0db9d8dba0a",
+      "bytes": 22682,
+      "width": 128,
+      "height": 128,
       "colorSpace": "linear",
       "mime": "image/webp"
     },

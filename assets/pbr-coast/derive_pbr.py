@@ -125,12 +125,17 @@ def periodic_micro_detail(h: int, w: int, seed: int, kind: str) -> np.ndarray:
     """Physically structured periodic micro-detail without low-frequency sinusoidal water ripples."""
     rng = np.random.default_rng(seed)
     if kind == "asphalt":
-        # Fine sub-centimeter crushed basalt aggregate chips (high frequency only, zero broad ripples!)
-        n_med = periodic_smooth_grid_noise(h, w, 96, 96, rng)
-        n_fine = periodic_smooth_grid_noise(h, w, 192, 192, rng)
-        n_micro = periodic_box_blur(rng.standard_normal((h, w)).astype(np.float32), rad=1, passes=1)
-        n_micro /= max(1e-5, float(n_micro.std()))
-        chips = np.maximum(-0.8, n_fine) * 0.45 + n_micro * 0.40 + n_med * 0.15
+        # True fine crushed-basalt race-grade tarmac: 256-cell crisp stone grit + 1px chips + faint paver micro-grain.
+        # No broad (<=96 cell) bumps: those read as hammered leather / lizard skin at gameplay distance.
+        n_grit = periodic_smooth_grid_noise(h, w, 256, 256, rng)
+        n_chip = rng.standard_normal((h, w)).astype(np.float32)
+        n_chip = np.maximum(-0.6, n_chip)
+        n_chip = (n_chip - float(n_chip.mean())) / max(1e-5, float(n_chip.std()))
+        # longitudinal (along-road = image Y) micro-grain: smooth across Y, fine across X
+        grain = rng.standard_normal((max(8, h // 32), w)).astype(np.float32)
+        n_lon = np.asarray(Image.fromarray(grain, mode="F").resize((w, h), Image.Resampling.BICUBIC), dtype=np.float32)
+        n_lon = (n_lon - float(n_lon.mean())) / max(1e-5, float(n_lon.std()))
+        chips = np.maximum(-1.0, n_grit) * 0.46 + n_chip * 0.42 + n_lon * 0.12
         return ((chips - float(chips.mean())) / max(1e-5, float(chips.std()))).astype(np.float32)
     if kind == "concrete":
         # Architectural board-formed / precast mineral concrete with fine pores
@@ -231,7 +236,7 @@ def derive_material(name: str, cfg: dict, size: tuple[int, int], norm_size: tupl
 
     # Shared physical heightfield: asphalt stays flat at macro scale with crisp micro-stone relief
     lum = 0.2126 * lin[..., 0] + 0.7152 * lin[..., 1] + 0.0722 * lin[..., 2]
-    lum_hp = lum - periodic_box_blur(lum, rad=max(3, w // 32) if name == "asphalt" else max(8, w // 12), passes=2)
+    lum_hp = lum - periodic_box_blur(lum, rad=2 if name == "asphalt" else max(8, w // 12), passes=2)
     lum_std = max(1e-5, float(lum_hp.std()))
     height_full = np.clip(0.5 + 0.16 * (lum_hp / lum_std) + 0.14 * micro, 0.0, 1.0).astype(np.float32)
     if (nw, nh) != (w, h):
@@ -286,9 +291,10 @@ def derive_material(name: str, cfg: dict, size: tuple[int, int], norm_size: tupl
     if name == "asphalt":
         # Spline-aligned rubberized wheel-track sheen + damp coastal shoulder variation
         xx = np.linspace(-1.0, 1.0, nw, endpoint=False, dtype=np.float32)[None, :]
-        track_polish = np.exp(-((np.abs(xx) - 0.36) / 0.17) ** 2)
+        # Broad dual-lane rubberized wear only; NO centre specular streak (it read as a polished stripe).
+        lane_wear = np.exp(-((np.abs(xx) - 0.38) / 0.26) ** 2)
         shoulder_damp = np.exp(-((np.abs(xx) - 0.90) / 0.10) ** 2)
-        base_rough = np.clip(base_rough - 0.24 * track_polish - 0.16 * shoulder_damp, r_lo, r_hi)
+        base_rough = np.clip(base_rough - 0.10 * lane_wear - 0.06 * shoulder_damp, r_lo, r_hi)
 
     orm_u8 = np.stack(
         [
@@ -550,10 +556,12 @@ def main() -> None:
     files: dict[str, dict] = {}
 
     for mat in ("asphalt", "concrete", "rock", "turf"):
-        outs = derive_material(mat, recipe["sources"][mat], size, norm_size)
+        mat_cfg = recipe["sources"][mat]
+        mat_norm_size = tuple(mat_cfg.get("normalOrmResolution", norm_size))
+        outs = derive_material(mat, mat_cfg, size, mat_norm_size)
         for ch, p in outs.items():
             b = p.read_bytes()
-            ch_size = size if ch == "albedo" else norm_size
+            ch_size = size if ch == "albedo" else mat_norm_size
             files[f"{mat}-{ch}"] = {
                 "file": p.name,
                 "sha256": sha256_bytes(b),

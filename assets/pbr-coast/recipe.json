@@ -10,8 +10,8 @@
     256
   ],
   "waterResolution": [
-    512,
-    512
+    128,
+    128
   ],
   "skyResolution": [
     2048,
@@ -48,15 +48,16 @@
       "file": "source/nb-asphalt.webp",
       "sha256": "d3d69c6a3edc7fd9ecd775e1850d4501dbecabf90ed71635d73943b94566307f",
       "generator": "Gemini 3 Nano Banana (native 2K 1:1 -> watermark-cropped toroidal C1 master)",
-      "yMin": 0.024,
-      "yMax": 0.118,
-      "normalStrength": 0.55,
+      "normalOrmResolution": [512, 512],
+      "yMin": 0.026,
+      "yMax": 0.102,
+      "normalStrength": 0.34,
       "roughnessRange": [
-        0.28,
-        0.86
+        0.46,
+        0.88
       ],
-      "aoStrength": 0.38,
-      "webpQuality": 86
+      "aoStrength": 0.32,
+      "webpQuality": 90
     },
     "concrete": {
       "file": "source/nb-concrete.webp",
