@@ -256,6 +256,7 @@ test('default road autoQuality closed-loop wiring, ?autoQuality=baseline opt-out
   const islandSrc = readFileSync('render-three-island.js', 'utf8')
     .replace("import * as THREE from 'three';", '')
     .replace("import {createSkyPanorama} from './sky-panorama.js';", 'const createSkyPanorama=()=>null;')
+    .replace("import {createS1CoastLayer} from './s1-coast-layer.mjs';", 'const createS1CoastLayer=()=>null;')
     .replace('export function createIslandThreeBackend', 'function createIslandThreeBackend');
 
   const wDefault = new Window({url: 'http://test/'});

@@ -38,7 +38,7 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
  }
  const fallbackEnvironment=gradientEnvironment();
  let activeEnvironment=fallbackEnvironment,pmremTarget=null;
- if(activeEnvironment){scene.environment=activeEnvironment;scene.environmentIntensity=.48;}
+ if(activeEnvironment){scene.environment=activeEnvironment;scene.environmentIntensity=.45;}
  const camera=new THREE.PerspectiveCamera(62,1,.4,useAaaPbr?3800:850);
  const hemi=new THREE.HemisphereLight(useAaaPbr?'#eed9bf':'#dff1ff',useAaaPbr?'#6b5037':'#e3c79b',useAaaPbr?hemisphereIntensity*.27:hemisphereIntensity);
  const sun=new THREE.DirectionalLight(useAaaPbr?'#ffe1ab':'#fff3df',useAaaPbr?4.85:(shading==='standard'?2.45:2.4));
@@ -984,7 +984,7 @@ void main(){
   for(let ci=0;ci<list.length;ci++){const cm=list[ci].mesh;if(cm&&(cm.isCoastTrackChunk||cm.pbrRole==='terrain-detail')){isCoastTrack=true;break;}}
   const s1Active=Boolean(s1Layer?.active&&isCoastTrack);
   if(activeEnvironment){
-   const wantEnv=isLow?null:activeEnvironment,wantEnvInt=isLow?0:isMed?.48:(s1Active?.78:.62);
+   const wantEnv=isLow?null:activeEnvironment,wantEnvInt=isLow?0:isMed?.45:(s1Active?.78:.62);
    if(scene.environment!==wantEnv)scene.environment=wantEnv;
    if(scene.environmentIntensity!==wantEnvInt)scene.environmentIntensity=wantEnvInt;
   }
@@ -1109,11 +1109,12 @@ void main(){
    }
    const unlit=Boolean(mesh.unlit);
    const highShadow=Boolean(useAaaPbr&&highView&&(role==='prop'||mesh.pbrRole==='rock'||mesh.pbrRole==='cliff'||mesh.pbrRole==='concrete'||mesh.pbrRole==='foliage'));
-   const effShadow=!unlit&&!isLow&&(Boolean(d.shadow)||highShadow)&&!(isMed&&(role==='road'||mesh.smallDecor));
-   const g=geometry(mesh,d.tint),opacity=d.opacity??1,key=g.id+':'+(effShadow?1:0)+':'+opacity+(unlit?':u':'');
+   const baseShadow=!unlit&&(Boolean(d.shadow)||highShadow);
+   const effShadow=baseShadow&&!isLow&&!(isMed&&(role==='road'||mesh.smallDecor));
+   const g=geometry(mesh,d.tint),opacity=d.opacity??1,key=g.id+':'+(baseShadow?1:0)+':'+opacity+(unlit?':u':'');
    let group=groupPool.get(key);
    if(!group){group={key,geometry:g,sample:mesh,shadow:effShadow,opacity,unlit,items:[],epoch:0};groupPool.set(key,group);}
-   if(group.epoch!==epoch){group.epoch=epoch;group.items.length=0;group.sample=mesh;activeGroups.push(group);}
+   if(group.epoch!==epoch){group.epoch=epoch;group.items.length=0;group.sample=mesh;group.shadow=effShadow;activeGroups.push(group);}
    group.items.push(d);
   }
 
