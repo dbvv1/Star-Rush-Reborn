@@ -14,7 +14,7 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
  const useAaaPbr=Boolean(pbrCoast&&shading==='standard');
  renderer.outputColorSpace=THREE.SRGBColorSpace;
  renderer.toneMapping=useAaaPbr?THREE.ACESFilmicToneMapping:THREE.NeutralToneMapping;
- renderer.toneMappingExposure=useAaaPbr?1.04:1.03;
+ renderer.toneMappingExposure=useAaaPbr?1.12:1.03;
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.setPixelRatio(capture?1:Math.min(devicePixelRatio||1,1.5));
  const scene=new THREE.Scene();scene.fog=new THREE.Fog(useAaaPbr?'#cbe0f2':'#cfe2ef',useAaaPbr?380:150,useAaaPbr?1320:560);
  function gradientEnvironment(){
@@ -40,12 +40,13 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
  if(activeEnvironment){scene.environment=activeEnvironment;scene.environmentIntensity=.48;}
  const camera=new THREE.PerspectiveCamera(62,1,.4,useAaaPbr?2800:850);
  const hemi=new THREE.HemisphereLight(useAaaPbr?'#bfd9f8':'#dff1ff',useAaaPbr?'#241e19':'#e3c79b',useAaaPbr?hemisphereIntensity*.24:hemisphereIntensity);
- const sun=new THREE.DirectionalLight(useAaaPbr?'#ffe1ab':'#fff3df',useAaaPbr?4.55:(shading==='standard'?2.45:2.4));
+ const sun=new THREE.DirectionalLight(useAaaPbr?'#ffe1ab':'#fff3df',useAaaPbr?4.95:(shading==='standard'?2.45:2.4));
  sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-36,right:36,top:26,bottom:-26,near:2,far:165});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00025;sun.shadow.normalBias=.035;sun.shadow.radius=2.6;sun.position.set(-30,60,25);
  scene.add(hemi,sun,sun.target);
  const tones=shading==='toon'?new THREE.DataTexture(new Uint8Array([95,145,195,245]),4,1,THREE.RedFormat):null;if(tones){tones.minFilter=THREE.NearestFilter;tones.magFilter=THREE.NearestFilter;tones.needsUpdate=true;}
  const batches=new Map(),materials=new Map(),geometries=new Map(),groupPool=new Map(),activeGroups=[];
  const stripeTextures=new Map(),pbrTextures=new Map(),ownedTextures=[],seaMaterials=[];
+ const worldOriginU={value:new THREE.Vector3()},seaTimeU={value:0},seaFogColorU={value:new THREE.Color('#6899c4')},seaFogRangeU={value:new THREE.Vector2(880,3200)};
  let pbrDisposed=false,pbrLoaded=false,lastQuality='';
  const lightForward=new THREE.Vector3(),lightLeft=new THREE.Vector3(),worldUp=new THREE.Vector3(0,1,0),lookTarget=new THREE.Vector3(),lastShadowPos=new THREE.Vector3(Infinity,Infinity,Infinity);
  let sphereCap=64,sphereCx=new Float64Array(sphereCap),sphereCy=new Float64Array(sphereCap),sphereCz=new Float64Array(sphereCap),sphereR=new Float64Array(sphereCap);
@@ -289,9 +290,18 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
    if(foam){params.transparent=true;params.alphaTest=.025;params.depthWrite=false;}
    if(tierShading==='standard'){
     if(pbrRole==='carpaint'&&typeof THREE.MeshPhysicalMaterial==='function'){
-     material=new THREE.MeshPhysicalMaterial({...params,metalness:.46,roughness:.20,clearcoat:1.0,clearcoatRoughness:.024,ior:1.66,reflectivity:1.0,specularIntensity:1.35,envMapIntensity:2.35});
+     material=new THREE.MeshPhysicalMaterial({...params,metalness:.56,roughness:.17,clearcoat:1.0,clearcoatRoughness:.016,ior:1.68,reflectivity:1.0,specularIntensity:1.45,envMapIntensity:2.85});
     }else if(pbrRole==='carglass'&&typeof THREE.MeshPhysicalMaterial==='function'){
-     material=new THREE.MeshPhysicalMaterial({...params,metalness:.46,roughness:.020,clearcoat:1.0,clearcoatRoughness:.008,ior:2.20,reflectivity:1.0,specularIntensity:2.2,specularColor:new THREE.Color('#d8ecff'),envMapIntensity:3.65});
+     material=new THREE.MeshPhysicalMaterial({...params,metalness:.22,roughness:.018,clearcoat:1.0,clearcoatRoughness:.008,ior:2.15,reflectivity:1.0,specularIntensity:2.3,specularColor:new THREE.Color('#e2f0ff'),envMapIntensity:4.20});
+     material.customProgramCacheKey=()=>'aaa-carglass-v2';
+     material.onBeforeCompile=shader=>{
+      shader.vertexShader=shader.vertexShader
+       .replace('#include <common>','#include <common>\nvarying vec3 vGlassWorldPos;\nvarying vec3 vGlassWorldNorm;')
+       .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvec4 gWp=vec4(transformed,1.0);\n#ifdef USE_INSTANCING\ngWp=instanceMatrix*gWp;\n#endif\ngWp=modelMatrix*gWp;\nvGlassWorldPos=gWp.xyz;\nvec3 gWn=objectNormal;\n#ifdef USE_INSTANCING\ngWn=mat3(instanceMatrix)*gWn;\n#endif\nvGlassWorldNorm=normalize(mat3(modelMatrix)*gWn);');
+      shader.fragmentShader=shader.fragmentShader
+       .replace('#include <common>','#include <common>\nvarying vec3 vGlassWorldPos;\nvarying vec3 vGlassWorldNorm;')
+       .replace('#include <dithering_fragment>','vec3 gN=normalize(vGlassWorldNorm);\nvec3 gV=normalize(cameraPosition-vGlassWorldPos);\nvec3 gR=reflect(-gV,gN);\nfloat gNdotV=clamp(dot(gN,gV),0.0,1.0);\nfloat gFres=0.14+0.82*pow(1.0-gNdotV,3.2);\nvec3 gSunDir=normalize(vec3(-0.2214,0.2120,-0.9519));\nfloat gSunAlign=pow(max(dot(gR,gSunDir),0.0),6.0);\nvec3 gSkyCol=mix(vec3(0.42,0.52,0.68),vec3(0.14,0.34,0.62),clamp(gR.y*1.4,0.0,1.0));\ngSkyCol=mix(gSkyCol,vec3(1.0,0.74,0.42),clamp((1.0-abs(gR.y))*0.55+gSunAlign*0.85,0.0,1.0));\nfloat gSpec=pow(max(dot(gN,normalize(gV+gSunDir)),0.0),96.0);\ngl_FragColor.rgb=mix(gl_FragColor.rgb,gSkyCol*0.82,gFres*0.62)+vec3(1.0,0.88,0.68)*gSpec*1.15;\n#include <dithering_fragment>');
+     };
     }else if(pbrRole==='carcarbon'&&typeof THREE.MeshPhysicalMaterial==='function'){
      material=new THREE.MeshPhysicalMaterial({...params,metalness:.30,roughness:.22,clearcoat:.82,clearcoatRoughness:.06,envMapIntensity:2.05});
     }else if(pbrRole==='caralloy'){
@@ -300,10 +310,77 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
       :new THREE.MeshStandardMaterial({...params,metalness:.86,roughness:.15,envMapIntensity:2.45});
     }else if(pbrRole==='cartire'){
      material=new THREE.MeshStandardMaterial({...params,metalness:.03,roughness:.66,envMapIntensity:.50});
-    }else if(pbrRole==='sea'&&typeof THREE.MeshPhysicalMaterial==='function'){
-     const wn=pbrTextures.get('water:normal')||null;
-     material=new THREE.MeshPhysicalMaterial({...params,metalness:.03,roughness:.145,clearcoat:.10,clearcoatRoughness:.14,ior:1.333,reflectivity:.58,specularIntensity:.56,specularColor:new THREE.Color('#ffdca4'),envMapIntensity:.44,...(wn?{normalMap:wn,normalScale:new THREE.Vector2(.95,.95),clearcoatNormalMap:wn,clearcoatNormalScale:new THREE.Vector2(.60,.60)}:{})});
-     if(wn)seaMaterials.push(material);
+    }else if(pbrRole==='sea'&&typeof THREE.ShaderMaterial==='function'){
+     material=new THREE.ShaderMaterial({
+      uniforms:{uTime:seaTimeU,uWorldOrigin:worldOriginU,uFogColor:seaFogColorU,uFogRange:seaFogRangeU},
+      vertexShader:`uniform vec3 uWorldOrigin;varying vec3 vWorldPos;varying vec3 vCamPos;
+void main(){
+ vec4 wp=vec4(position,1.0);
+ #ifdef USE_INSTANCING
+ wp=instanceMatrix*wp;
+ #endif
+ wp=modelMatrix*wp;
+ vWorldPos=wp.xyz+uWorldOrigin;
+ vCamPos=cameraPosition+uWorldOrigin;
+ gl_Position=projectionMatrix*viewMatrix*wp;
+}`,
+      fragmentShader:`uniform float uTime;uniform vec3 uFogColor;uniform vec2 uFogRange;
+varying vec3 vWorldPos;varying vec3 vCamPos;
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);float a=fract(sin(dot(i,vec2(127.1,311.7)))*43758.5453);float b=fract(sin(dot(i+vec2(1.0,0.0),vec2(127.1,311.7)))*43758.5453);float c=fract(sin(dot(i+vec2(0.0,1.0),vec2(127.1,311.7)))*43758.5453);float d=fract(sin(dot(i+vec2(1.0,1.0),vec2(127.1,311.7)))*43758.5453);return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
+float waveH(vec2 xz,float t,float fade){
+ mat2 R1=mat2(0.80,0.60,-0.60,0.80);
+ mat2 R2=mat2(0.36,-0.93,0.93,0.36);
+ float h=0.0;
+ vec2 p=xz*0.032+vec2(t*0.18,-t*0.11);
+ h+=vnoise(p)*0.52;
+ p=R1*xz*0.089+vec2(-t*0.26,t*0.19);
+ h+=vnoise(p)*0.28;
+ p=R2*xz*0.235+vec2(t*0.41,t*0.28);
+ h+=vnoise(p)*0.14*fade;
+ p=R1*xz*0.58+vec2(-t*0.55,-t*0.37);
+ h+=vnoise(p)*0.06*fade*fade;
+ return h;
+}
+void main(){
+ vec3 V=vCamPos-vWorldPos;
+ float dist=length(V);
+ V/=max(dist,0.001);
+ float detailFade=1.0/(1.0+dist*0.0045);
+ float eps=0.55+dist*0.004;
+ float h0=waveH(vWorldPos.xz,uTime,detailFade);
+ float hx=waveH(vWorldPos.xz+vec2(eps,0.0),uTime,detailFade)-h0;
+ float hz=waveH(vWorldPos.xz+vec2(0.0,eps),uTime,detailFade)-h0;
+ vec3 N=normalize(vec3(-hx*0.48/eps*2.4,1.0,-hz*0.48/eps*2.4));
+ vec3 sunDir=normalize(vec3(-0.2214,0.2120,-0.9519));
+ float distIsland=length(vWorldPos.xz-vec2(117.0,3.0));
+ float shoreNoise=vnoise(vWorldPos.xz*0.015)*22.0;
+ float shallow=clamp(1.0-(distIsland+shoreNoise-142.0)/140.0,0.0,1.0);
+ vec3 deepWater=vec3(0.012,0.056,0.128);
+ vec3 shallowWater=vec3(0.024,0.148,0.192);
+ vec3 waterBody=mix(deepWater,shallowWater,shallow);
+ float NdotV=clamp(dot(N,V),0.04,1.0);
+ float fresnel=clamp(0.03+0.36*pow(1.0-NdotV,4.2),0.03,0.36);
+ vec3 R=reflect(-V,N);
+ vec3 skyZenith=vec3(0.08,0.22,0.44);
+ vec3 skyHoriz=vec3(0.46,0.44,0.42);
+ vec3 skyRefl=mix(skyHoriz,skyZenith,clamp(pow(max(R.y,0.0),0.55),0.0,1.0));
+ float sunGlow=pow(max(dot(R,sunDir),0.0),10.0);
+ skyRefl=mix(skyRefl,vec3(0.92,0.64,0.32),sunGlow*0.58);
+ vec3 H=normalize(V+sunDir);
+ float NdotH=max(dot(N,H),0.0);
+ float sunTight=pow(NdotH,140.0)*2.4;
+ float sunBroad=pow(NdotH,22.0)*0.22;
+ vec3 spec=vec3(1.0,0.78,0.46)*(sunTight+sunBroad);
+ float diff=0.40+0.60*max(dot(N,sunDir),0.0);
+ vec3 col=mix(waterBody*diff,skyRefl,fresnel)+spec;
+ float fogF=smoothstep(uFogRange.x,uFogRange.y,dist);
+ col=mix(col,uFogColor,fogF*0.55);
+ gl_FragColor=vec4(col,1.0);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+}`,
+     });
+     seaMaterials.push(material);
     }else if(pbrLoaded&&pbrRole==='foliage'){
      const nrm=pbrTextures.get('turf:normal'),orm=pbrTextures.get('turf:orm');
      material=new THREE.MeshStandardMaterial({
@@ -319,19 +396,29 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
      material=new THREE.MeshPhysicalMaterial({
       ...params,
       ...(alb?{map:alb}:{}),
-      ...(nrm?{normalMap:nrm,normalScale:new THREE.Vector2(.14,.14)}:{}),
-      ...(orm?{roughnessMap:orm,aoMap:orm,aoMapIntensity:.85}:{}),
-      roughness:orm?.98:roughness,
+      ...(nrm?{normalMap:nrm,normalScale:new THREE.Vector2(.22,.22)}:{}),
+      ...(orm?{roughnessMap:orm,aoMap:orm,aoMapIntensity:.88}:{}),
+      roughness:orm?.94:roughness,
       metalness:.0,
       ior:1.44,
-      reflectivity:.32,
-      specularIntensity:.24,
-      specularColor:new THREE.Color('#ffe0b2'),
-      envMapIntensity:.34,
+      reflectivity:.30,
+      specularIntensity:.26,
+      specularColor:new THREE.Color('#ffdca4'),
+      envMapIntensity:.28,
      });
-    }else if(pbrLoaded&&(pbrRole==='concrete'||pbrRole==='rock'||pbrRole==='turf')){
+     material.customProgramCacheKey=()=>'aaa-asphalt-v2';
+     material.onBeforeCompile=shader=>{
+      shader.uniforms.uWorldOrigin=worldOriginU;
+      shader.vertexShader=shader.vertexShader
+       .replace('#include <common>','#include <common>\nuniform vec3 uWorldOrigin;\nvarying vec3 vAspWorldPos;')
+       .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvec4 aWp=vec4(transformed,1.0);\n#ifdef USE_INSTANCING\naWp=instanceMatrix*aWp;\n#endif\naWp=modelMatrix*aWp;\nvAspWorldPos=aWp.xyz+uWorldOrigin;');
+      shader.fragmentShader=shader.fragmentShader
+       .replace('#include <common>','#include <common>\nvarying vec3 vAspWorldPos;\nfloat aspHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat aspNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(aspHash(i),aspHash(i+vec2(1.0,0.0)),f.x),mix(aspHash(i+vec2(0.0,1.0)),aspHash(i+vec2(1.0,1.0)),f.x),f.y);}')
+       .replace('#include <map_fragment>','#include <map_fragment>\nfloat aFine=aspNoise(vAspWorldPos.xz*4.7)*0.55+aspNoise(vAspWorldPos.xz*13.3)*0.45;\nfloat aMacro=aspNoise(vAspWorldPos.xz*0.31)*0.6+aspNoise(vAspWorldPos.xz*0.89)*0.4;\ndiffuseColor.rgb*=mix(0.90,1.08,aFine)*mix(0.92,1.06,aMacro)*vec3(1.03,0.99,0.92);');
+     };
+    }else if(pbrLoaded&&(pbrRole==='concrete'||pbrRole==='rock')){
      const alb=pbrTextures.get(pbrRole+':albedo'),nrm=pbrTextures.get(pbrRole+':normal'),orm=pbrTextures.get(pbrRole+':orm');
-     const nScale=pbrRole==='rock'?.80:pbrRole==='concrete'?.34:.42;
+     const nScale=pbrRole==='rock'?.80:.34;
      const envInt=pbrRole==='rock'?.68:.56;
      material=new THREE.MeshStandardMaterial({
       ...params,
@@ -343,17 +430,31 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
       metalness:.0,
       envMapIntensity:envInt,
      });
-    }else if(pbrLoaded&&pbrRole==='terrain-detail'){
+    }else if(pbrLoaded&&(pbrRole==='terrain-detail'||pbrRole==='turf')){
      const alb=pbrTextures.get('turf:albedo'),nrm=pbrTextures.get('turf:normal'),orm=pbrTextures.get('turf:orm');
+     const rockAlb=pbrTextures.get('rock:albedo')||alb;
      material=new THREE.MeshStandardMaterial({
       ...params,
       ...(alb?{map:alb}:{}),
-      ...(nrm?{normalMap:nrm,normalScale:new THREE.Vector2(.36,.36)}:{}),
+      ...(nrm?{normalMap:nrm,normalScale:new THREE.Vector2(.44,.44)}:{}),
       ...(orm?{roughnessMap:orm,aoMap:orm,aoMapIntensity:.80}:{}),
       roughness:orm?1.0:roughness,
       metalness:.0,
-      envMapIntensity:.50,
+      envMapIntensity:.46,
      });
+     if(rockAlb){
+      material.customProgramCacheKey=()=>'aaa-splat-v2';
+      material.onBeforeCompile=shader=>{
+       shader.uniforms.uWorldOrigin=worldOriginU;
+       shader.uniforms.uRockMap={value:rockAlb};
+       shader.vertexShader=shader.vertexShader
+        .replace('#include <common>','#include <common>\nuniform vec3 uWorldOrigin;\nvarying vec3 vTerWorldPos;\nvarying vec3 vTerWorldNorm;')
+        .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvec4 tWp=vec4(transformed,1.0);\n#ifdef USE_INSTANCING\ntWp=instanceMatrix*tWp;\n#endif\ntWp=modelMatrix*tWp;\nvTerWorldPos=tWp.xyz+uWorldOrigin;\nvec3 tWn=objectNormal;\n#ifdef USE_INSTANCING\ntWn=mat3(instanceMatrix)*tWn;\n#endif\nvTerWorldNorm=normalize(mat3(modelMatrix)*tWn);');
+       shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>','#include <common>\nuniform sampler2D uRockMap;\nvarying vec3 vTerWorldPos;\nvarying vec3 vTerWorldNorm;\nfloat terHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat terNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(terHash(i),terHash(i+vec2(1.0,0.0)),f.x),mix(terHash(i+vec2(0.0,1.0)),terHash(i+vec2(1.0,1.0)),f.x),f.y);}')
+        .replace('#include <map_fragment>','#include <map_fragment>\nfloat tFbm=terNoise(vTerWorldPos.xz*0.075)*0.65+terNoise(vTerWorldPos.xz*0.24)*0.35;\nvec3 tRock=texture2D(uRockMap,vTerWorldPos.xz*0.17).rgb;\nfloat tShore=smoothstep(1.25,-0.15,vTerWorldPos.y+(tFbm-0.5)*0.65);\nfloat tSlope=smoothstep(0.90,0.68,vTerWorldNorm.y+(tFbm-0.5)*0.14);\nfloat tRockW=clamp(max(tShore,tSlope),0.0,1.0);\nvec3 tMeadow=diffuseColor.rgb*mix(vec3(1.18,1.22,0.94),vec3(1.48,1.32,0.98),tFbm);\nvec3 tBasalt=tRock*mix(vec3(1.08,1.00,0.90),vec3(0.58,0.54,0.48),tShore);\ndiffuseColor.rgb=mix(tMeadow,tBasalt,tRockW);');
+      };
+     }
     }else{
      const envStrength=roughness<.45?1.5:roughness<.72?.85:.38;
      material=new THREE.MeshStandardMaterial({...params,roughness,metalness:roughness<.4?.10:.015,envMapIntensity:envStrength});
@@ -541,6 +642,10 @@ export function createIslandThreeBackend(canvas,{shading='standard',hemisphereIn
 
   if(useAaaPbr)scene.fog.color.set(highView?'#4c82b0':'#6899c4');
   scene.fog.near=highView?(useAaaPbr?2400:900):isLow?125:isMed?(useAaaPbr?650:148):(useAaaPbr?880:150);scene.fog.far=highView?(useAaaPbr?5600:1400):isLow?460:isMed?(useAaaPbr?2200:540):(useAaaPbr?3200:560);
+  worldOriginU.value.set(ox,oy,oz);
+  seaTimeU.value=capture?0:(now*.001);
+  seaFogColorU.value.copy(scene.fog.color);
+  seaFogRangeU.value.set(scene.fog.near,scene.fog.far);
   sky.position.copy(camera.position);panorama?.update(camera);sky.visible=!panorama?.active;
 
   const epoch=++frameEpoch;activeGroups.length=0;

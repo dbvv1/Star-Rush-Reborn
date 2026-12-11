@@ -933,11 +933,11 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     const turfCol = new Collector();
     const markCol = new Collector();
 
-    const asphaltWhite = color('#9da5b0');
+    const asphaltWhite = color('#68655f');
     const drainConcrete = color('#787c84');
     const kerbRed = color('#b53424'), kerbWhite = color('#cfc9bd');
-    const concWall = color('#626856');
-    const turfTint = color('#586844');
+    const concWall = color('#8c8b7e');
+    const turfTint = color('#989688');
     const wearAt = (_s, l) => {
       const crown = Math.exp(-((l / 5.2) ** 2)) * .05;
       return clamp(.93 + crown, .90, .99);
@@ -1255,30 +1255,13 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       const spaceModel = typeof coastalSpaceEnabled === 'function' && coastalSpaceEnabled() ? coastalSpaceModel() : null;
       const d = landscapeNode.mesh.sourceData;
       for (let i = 0; i < d.length; i += 10) {
-        const px = d[i], py = d[i + 1], pz = d[i + 2];
-        const ny = d[i + 4];
-        const macro = .5 + .28 * Math.sin(px * .043 + pz * .031) + .22 * Math.cos(pz * .057 - px * .029);
-        const dry = clamp(macro, 0, 1);
-        const roadDist = spaceModel ? spaceModel.nearest(px, pz).d : 99;
-        if (py < .45 && roadDist > 18) {
-          // Natural weathered volcanic basalt & damp shingle coastal rim (eliminates flat green polygonal island edge!)
-          const wet = clamp((.15 - py) * 1.35, 0, 1);
-          d[i + 6] = mix(.34, .18, wet);
-          d[i + 7] = mix(.31, .17, wet);
-          d[i + 8] = mix(.26, .15, wet);
-        } else if (ny < .92) {
-          // Steep sunlit coastal volcanic/basalt cliff slopes
-          const st = .34 + dry * .16;
-          d[i + 6] = st * 1.05;
-          d[i + 7] = st * .97;
-          d[i + 8] = st * .86;
-        } else {
-          // Variegated coastal fescue, dry golden scrub & olive meadow ridges
-          const ridge = clamp((py - 1.0) * .32, 0, 1);
-          d[i + 6] = mix(.28 + dry * .18, .50, ridge * .65);
-          d[i + 7] = mix(.34 + dry * .15, .48, ridge * .55);
-          d[i + 8] = mix(.18 + dry * .10, .29, ridge * .45);
-        }
+        const px = d[i], pz = d[i + 2];
+        const macro = .5 + .25 * Math.sin(px * .031 + pz * .023) + .20 * Math.cos(pz * .041 - px * .019);
+        const shade = .76 + clamp(macro, 0, 1) * .16;
+        // Smooth neutral-warm base vertex tint; per-pixel Height-Winner Splatmap in render-three-island.js handles rock/shore/meadow transitions without Delaunay wedges
+        d[i + 6] = shade * 1.02;
+        d[i + 7] = shade * 1.00;
+        d[i + 8] = shade * .94;
       }
       // Remove legacy CanvasTexture foamMesh child (shoreExtra)
       if (Array.isArray(landscapeNode.children)) {
