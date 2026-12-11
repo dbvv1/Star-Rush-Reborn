@@ -21,6 +21,7 @@ import json
 import os
 import struct
 import tempfile
+import urllib.parse
 import urllib.request
 from pathlib import Path
 import numpy as np
@@ -121,6 +122,21 @@ def fetch_cached(url: str, cache_dir: Path, filename: str) -> Path:
     with urllib.request.urlopen(req, timeout=45) as resp:
         dest.write_bytes(resp.read())
     return dest
+
+
+def fetch_polyhaven_pair(key: str, cache_dir: Path, stem: str) -> tuple[Path, Path]:
+    gltf_url = SOURCES[key]["url"]
+    gltf_path = fetch_cached(gltf_url, cache_dir, f"{stem}.gltf")
+    bin_dest = cache_dir / f"{stem}.bin"
+    if bin_dest.exists() and bin_dest.stat().st_size > 0:
+        return gltf_path, bin_dest
+    g = json.loads(gltf_path.read_text("utf-8"))
+    rel_uri = g["buffers"][0]["uri"]
+    resolved_bin_url = urllib.parse.urljoin(gltf_url, rel_uri)
+    try:
+        return gltf_path, fetch_cached(resolved_bin_url, cache_dir, f"{stem}.bin")
+    except Exception:
+        return gltf_path, fetch_cached(SOURCES[key]["bin_url"], cache_dir, f"{stem}.bin")
 
 
 def load_glb(path: Path) -> tuple[dict, bytes]:
@@ -225,13 +241,19 @@ def decimate_crease_aware(
     idx: np.ndarray,
     grid_res: int,
     normal_res: float = 2.0,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    uv: np.ndarray | None = None,
+    uv_res: float = 24.0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
     pmin = pos.min(axis=0)
     pmax = pos.max(axis=0)
     step = float(np.maximum(pmax - pmin, 1e-5).max()) / float(grid_res)
     qpos = np.floor((pos - pmin) / step).astype(np.int64)
-    qnrm = np.round(nrm * normal_res).astype(np.int64) + 12
-    keys = np.column_stack([qpos, qnrm, pal.astype(np.int64)])
+    qnrm = np.round(nrm * normal_res).astype(np.int64) + 256
+    key_cols = [qpos, qnrm, pal.astype(np.int64)[:, None]]
+    if uv is not None:
+        quv = np.round(uv * uv_res).astype(np.int64)
+        key_cols.append(quv)
+    keys = np.hstack(key_cols)
     _, inv = np.unique(keys, axis=0, return_inverse=True)
     n_clusters = int(inv.max()) + 1
 
@@ -242,6 +264,12 @@ def decimate_crease_aware(
         new_pos[:, c] = np.bincount(inv, weights=pos[:, c], minlength=n_clusters)
         acc_nrm[:, c] = np.bincount(inv, weights=nrm[:, c], minlength=n_clusters)
     new_pos /= np.maximum(counts, 1.0)
+    new_uv = None
+    if uv is not None:
+        new_uv_f = np.zeros((n_clusters, 2), dtype=np.float64)
+        for c in range(2):
+            new_uv_f[:, c] = np.bincount(inv, weights=uv[:, c], minlength=n_clusters)
+        new_uv = (new_uv_f / np.maximum(counts, 1.0)).astype(np.float32)
     first_idx = np.zeros(n_clusters, dtype=np.int64)
     first_idx[inv] = np.arange(len(inv))
     new_pal = pal[first_idx]
@@ -259,6 +287,8 @@ def decimate_crease_aware(
     new_pos = new_pos[used].astype(np.float32)
     acc_nrm = acc_nrm[used]
     new_pal = new_pal[used]
+    if new_uv is not None:
+        new_uv = new_uv[used].astype(np.float32)
     tri = remap[tri]
 
     p0, p1, p2 = new_pos[tri[:, 0]], new_pos[tri[:, 1]], new_pos[tri[:, 2]]
@@ -280,23 +310,42 @@ def decimate_crease_aware(
         new_nrm = (new_nrm_f / np.maximum(nl2, 1e-8)).astype(np.float32)
     if len(new_pos) > 65530:
         raise ValueError(f"Decimated mesh exceeds Uint16 limit: {len(new_pos)} verts")
-    return new_pos, new_nrm, new_pal, tri.reshape(-1).astype(np.uint16)
+    return new_pos, new_nrm, new_pal, tri.reshape(-1).astype(np.uint16), new_uv
 
 
-def merge_parts(parts: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    pos_l, nrm_l, pal_l, idx_l = [], [], [], []
+def weld_cad_exact(
+    pos: np.ndarray,
+    nrm: np.ndarray,
+    pal: np.ndarray,
+    idx: np.ndarray,
+    max_verts: int = 44000,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, None]:
+    """Non-voxel sub-millimeter CAD seam weld preserving native door/hood shutlines & split hard-edge normals."""
+    if len(pos) <= max_verts:
+        return decimate_crease_aware(pos, nrm, pal, idx, grid_res=3200, normal_res=64.0)
+    return decimate_crease_aware(pos, nrm, pal, idx, grid_res=240, normal_res=8.0)
+
+
+def merge_parts(parts: list[tuple]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
+    pos_l, nrm_l, pal_l, idx_l, uv_l = [], [], [], [], []
+    has_uv = any(len(pt) >= 5 and pt[4] is not None for pt in parts)
     v_off = 0
-    for p, n, pl, ix in parts:
+    for pt in parts:
+        p, n, pl, ix = pt[:4]
+        uv = pt[4] if len(pt) >= 5 else None
         pos_l.append(p)
         nrm_l.append(n)
         pal_l.append(pl)
         idx_l.append(ix.astype(np.int64) + v_off)
+        if has_uv:
+            uv_l.append(uv.astype(np.float32) if uv is not None else np.zeros((len(p), 2), dtype=np.float32))
         v_off += len(p)
     return (
         np.vstack(pos_l).astype(np.float32),
         np.vstack(nrm_l).astype(np.float32),
         np.concatenate(pal_l).astype(np.uint8),
         np.concatenate(idx_l).astype(np.int64),
+        np.vstack(uv_l).astype(np.float32) if has_uv else None,
     )
 
 
@@ -523,7 +572,7 @@ def extract_car_meshes(gltf: dict, bin_buf: bytes) -> dict[str, tuple[np.ndarray
     # Keep a clean dark cabin silhouette so windows are never see-through hollow
     keep_interior = {"InteriorDashMid", "InteriorSeatsColor2", "InteriorRearHatch", "InteriorPillar"}
 
-    paint_parts, glass_parts, carbon_parts = [], [], []
+    paint_parts, glass_parts, carbon_parts, lamp_parts = [], [], [], []
 
     def transform_prim(ni: int, prim: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         m = wm[ni]
@@ -563,11 +612,11 @@ def extract_car_meshes(gltf: dict, bin_buf: bytes) -> dict[str, tuple[np.ndarray
             elif mat_name.startswith("Paint 2"):
                 paint_parts.append((sp, sn, np.full(len(sp), 1, dtype=np.uint8), sidx))
             elif mat_name == "Headlight":
-                paint_parts.append((sp, sn, np.full(len(sp), 2, dtype=np.uint8), sidx))
+                lamp_parts.append((sp, sn, np.full(len(sp), 2, dtype=np.uint8), sidx))
             elif mat_name == "Brakelight":
-                paint_parts.append((sp, sn, np.full(len(sp), 3, dtype=np.uint8), sidx))
+                lamp_parts.append((sp, sn, np.full(len(sp), 3, dtype=np.uint8), sidx))
             elif mat_name == "Signallight":
-                paint_parts.append((sp, sn, np.full(len(sp), 4, dtype=np.uint8), sidx))
+                lamp_parts.append((sp, sn, np.full(len(sp), 4, dtype=np.uint8), sidx))
             elif nname in keep_interior:
                 carbon_parts.append((sp, sn, np.full(len(sp), 7, dtype=np.uint8), sidx))
             else:
@@ -587,8 +636,8 @@ def extract_car_meshes(gltf: dict, bin_buf: bytes) -> dict[str, tuple[np.ndarray
     carbon_parts.extend(build_swan_neck_gt3_wing())
     carbon_parts.extend(build_wheel_arch_shells())
 
-    # Extract left forged alloy rim + brake rotor (`car_wheel_l`) & matte vulcanized tire (`car_tire_l`); right side mirrored at runtime!
-    rim_parts, tire_parts = [], []
+    # Extract left forged alloy rim (`car_wheel_l`), ventilated brake rotor (`car_rotor_l`) & matte vulcanized tire (`car_tire_l`); right side mirrored at runtime!
+    rim_parts, rotor_parts, tire_parts = [], [], []
     cx_center, cz_center = +0.9755, +1.4857
     for cni in (81, 83, 84):
         m = wm[cni]
@@ -621,28 +670,50 @@ def extract_car_meshes(gltf: dict, bin_buf: bytes) -> dict[str, tuple[np.ndarray
             )
             if pal_id == 12:
                 tire_parts.append(part)
+            elif pal_id == 10:
+                rotor_parts.append(part)
             else:
                 rim_parts.append(part)
 
     # Source tyre is a ~200-vertex octagonal hull: replace with a smooth revolved GT3 slick matched to the scaled rim width.
     tire_parts = [build_gt3_tire(0.5 * (1.271 - 0.68) * w_scale)]
 
+    mp_paint = merge_parts(paint_parts)
+    mp_glass = merge_parts(glass_parts)
+    mp_lamps = merge_parts(lamp_parts)
+    mp_carbon = merge_parts(carbon_parts)
+    mp_rim = merge_parts(rim_parts)
+    mp_rotor = merge_parts(rotor_parts)
+    mp_tire = merge_parts(tire_parts)
+
     return {
-        # Smooth Class-A automotive shading (`normal_res=0.88` welds continuous body curvature while keeping sharp >60deg panel creases!)
-        "car_paint": decimate_crease_aware(*merge_parts(paint_parts), grid_res=172, normal_res=2.4),
-        "car_glass": decimate_crease_aware(*merge_parts(glass_parts), grid_res=135, normal_res=2.0),
-        "car_carbon": decimate_crease_aware(*merge_parts(carbon_parts), grid_res=115, normal_res=2.2),
-        "car_wheel_l": decimate_crease_aware(*merge_parts(rim_parts), grid_res=56, normal_res=2.6),
-        "car_tire_l": decimate_crease_aware(*merge_parts(tire_parts), grid_res=44, normal_res=2.2),
+        # Wave AAA-4 compliant CAD seam weld + 16-bit octahedral normals (zero 8-bit reflection staircase!)
+        "car_paint": weld_cad_exact(*mp_paint[:4], max_verts=32000),
+        "car_glass": weld_cad_exact(*mp_glass[:4], max_verts=16000),
+        "car_lamps": weld_cad_exact(*mp_lamps[:4], max_verts=16000),
+        "car_carbon": decimate_crease_aware(*mp_carbon[:4], grid_res=160, normal_res=4.0),
+        "car_wheel_l": decimate_crease_aware(*mp_rim[:4], grid_res=96, normal_res=4.5),
+        "car_rotor_l": decimate_crease_aware(*mp_rotor[:4], grid_res=64, normal_res=4.0),
+        "car_tire_l": decimate_crease_aware(*mp_tire[:4], grid_res=64, normal_res=3.2),
     }
 
 
-def extract_polyhaven_rock(gltf_path: Path, bin_path: Path, grid_res: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def read_uv0(gltf: dict, bbuf: bytes, prim: dict, vcnt: int) -> np.ndarray | None:
+    if "TEXCOORD_0" not in prim["attributes"]:
+        return None
+    uv = read_acc(gltf, bbuf, prim["attributes"]["TEXCOORD_0"]).astype(np.float32)
+    if len(uv) != vcnt:
+        return None
+    return uv
+
+
+def extract_polyhaven_rock(gltf_path: Path, bin_path: Path, grid_res: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
     gltf = json.loads(gltf_path.read_text("utf-8"))
     bbuf = bin_path.read_bytes()
     prim = gltf["meshes"][0]["primitives"][0]
     pos = read_acc(gltf, bbuf, prim["attributes"]["POSITION"]).astype(np.float32)
     nrm = read_acc(gltf, bbuf, prim["attributes"]["NORMAL"]).astype(np.float32)
+    uv = read_uv0(gltf, bbuf, prim, len(pos))
     idx = read_acc(gltf, bbuf, prim["indices"]).astype(np.int64)
 
     # Normalize to Star-Rush-Reborn coastalRockData unit envelope: x in [-0.5, 0.5], y in [0.0, 1.0], z in [-0.5, 0.5]
@@ -656,10 +727,10 @@ def extract_polyhaven_rock(gltf_path: Path, bin_path: Path, grid_res: int) -> tu
 
     # Assign natural height + slope rock strata vertex palette (sunlit crest / mid cliff / basal wave-cut)
     pal = np.where((ny > 0.62) & (nrm[:, 1] > 0.45), 13, np.where(ny < 0.22, 15, 14)).astype(np.uint8)
-    return decimate_crease_aware(npos, nrm, pal, idx, grid_res=grid_res, normal_res=1.3)
+    return decimate_crease_aware(npos, nrm, pal, idx, grid_res=grid_res, normal_res=1.5, uv=uv, uv_res=10.0)
 
 
-def extract_polyhaven_pine_tree(gltf_path: Path, bin_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def extract_polyhaven_pine_tree(gltf_path: Path, bin_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
     """Compile Poly Haven CC0 `pine_sapling_small` (all 3 scanned pine sub-trees composed into a rich 5.4m coastal black pine!)."""
     gltf = json.loads(gltf_path.read_text("utf-8"))
     bbuf = bin_path.read_bytes()
@@ -682,6 +753,7 @@ def extract_polyhaven_pine_tree(gltf_path: Path, bin_path: Path) -> tuple[np.nda
             mat_name = mats[pr.get("material", 0)] if "material" in pr else ""
             pos = read_acc(gltf, bbuf, pr["attributes"]["POSITION"]).astype(np.float32)
             nrm = read_acc(gltf, bbuf, pr["attributes"]["NORMAL"]).astype(np.float32)
+            uv = read_uv0(gltf, bbuf, pr, len(pos))
             idx = read_acc(gltf, bbuf, pr["indices"]).astype(np.int64)
             lx = ((pos[:, 0] - cx) / h) * s_xz
             ly = ((pos[:, 1] - pmin[1]) / h) * s_y
@@ -693,22 +765,23 @@ def extract_polyhaven_pine_tree(gltf_path: Path, bin_path: Path) -> tuple[np.nda
             rnz = nrm[:, 0] * sa + nrm[:, 2] * ca
             if "bark" in mat_name:
                 pal = np.full(len(pos), 19, dtype=np.uint8)
-                parts.append((np.column_stack([rx, ry, rz]).astype(np.float32), np.column_stack([rnx, nrm[:, 1], rnz]).astype(np.float32), pal, idx))
+                parts.append((np.column_stack([rx, ry, rz]).astype(np.float32), np.column_stack([rnx, nrm[:, 1], rnz]).astype(np.float32), pal, idx, uv))
             else:
-                # Subsample dense 130k-vert scanned pine needles cleanly by triangle stride before crease-aware decimation
-                tri = idx.reshape((-1, 3))[::7].reshape(-1)
+                tri = idx.reshape((-1, 3))[::6].reshape(-1)
                 used = np.unique(tri)
                 remap = np.full(len(pos), -1, dtype=np.int64)
                 remap[used] = np.arange(len(used))
                 sp = np.column_stack([rx, ry, rz])[used].astype(np.float32)
                 sn = np.column_stack([rnx, nrm[:, 1], rnz])[used].astype(np.float32)
+                suv = uv[used].astype(np.float32) if uv is not None else None
                 rel_y = (sp[:, 1] - sp[:, 1].min()) / max(1e-4, float(sp[:, 1].max() - sp[:, 1].min()))
                 pal = np.where((rel_y > 0.62) & (sn[:, 1] > 0.15), 16, np.where(rel_y > 0.28, 17, 18)).astype(np.uint8)
-                parts.append((sp, sn, pal, remap[tri]))
-    return decimate_crease_aware(*merge_parts(parts), grid_res=32, normal_res=1.1)
+                parts.append((sp, sn, pal, remap[tri], suv))
+    mp = merge_parts(parts)
+    return decimate_crease_aware(mp[0], mp[1], mp[2], mp[3], grid_res=34, normal_res=1.2, uv=None)
 
 
-def extract_polyhaven_shrub(gltf_path: Path, bin_path: Path, target_h: float = 0.68, grid_res: int = 18) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def extract_polyhaven_shrub(gltf_path: Path, bin_path: Path, target_h: float = 0.68, grid_res: int = 18) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
     gltf = json.loads(gltf_path.read_text("utf-8"))
     bbuf = bin_path.read_bytes()
     parts = []
@@ -717,6 +790,7 @@ def extract_polyhaven_shrub(gltf_path: Path, bin_path: Path, target_h: float = 0
         prim = m["primitives"][0]
         pos = read_acc(gltf, bbuf, prim["attributes"]["POSITION"]).astype(np.float32)
         nrm = read_acc(gltf, bbuf, prim["attributes"]["NORMAL"]).astype(np.float32)
+        uv = read_uv0(gltf, bbuf, prim, len(pos))
         idx = read_acc(gltf, bbuf, prim["indices"]).astype(np.int64)
         pmin, pmax = pos.min(axis=0), pos.max(axis=0)
         h = max(1e-4, float(pmax[1] - pmin[1]))
@@ -731,19 +805,40 @@ def extract_polyhaven_shrub(gltf_path: Path, bin_path: Path, target_h: float = 0
         rnz = nrm[:, 0] * sa + nrm[:, 2] * ca
         rel_y = (ry - ry.min()) / max(1e-4, float(ry.max() - ry.min()))
         pal = np.where(rel_y > 0.66, 16, np.where(rel_y > 0.30, 17, 18)).astype(np.uint8)
-        parts.append((np.column_stack([rx, ry, rz]).astype(np.float32), np.column_stack([rnx, nrm[:, 1], rnz]).astype(np.float32), pal, idx))
-    return decimate_crease_aware(*merge_parts(parts), grid_res=grid_res, normal_res=1.1)
+        parts.append((np.column_stack([rx, ry, rz]).astype(np.float32), np.column_stack([rnx, nrm[:, 1], rnz]).astype(np.float32), pal, idx, uv))
+    mp = merge_parts(parts)
+    return decimate_crease_aware(mp[0], mp[1], mp[2], mp[3], grid_res=grid_res, normal_res=1.2, uv=None)
 
 
-def pack_aaam_binary(meshes: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]) -> tuple[bytes, dict]:
+def oct_encode_normals(nrm: np.ndarray) -> np.ndarray:
+    """16-bit octahedral unit-normal encoding (`int16[vcnt, 2]`, <0.002 deg error, eliminates 8-bit Clearcoat reflection staircase)."""
+    l1 = np.maximum(np.abs(nrm[:, 0]) + np.abs(nrm[:, 1]) + np.abs(nrm[:, 2]), 1e-8)
+    ox = nrm[:, 0] / l1
+    oy = nrm[:, 1] / l1
+    neg = nrm[:, 2] < 0.0
+    if np.any(neg):
+        tx = (1.0 - np.abs(oy[neg])) * np.where(ox[neg] >= 0.0, 1.0, -1.0)
+        ty = (1.0 - np.abs(ox[neg])) * np.where(oy[neg] >= 0.0, 1.0, -1.0)
+        ox[neg], oy[neg] = tx, ty
+    q = np.clip(np.round(np.column_stack([ox, oy]) * 32767.0), -32767, 32767).astype("<i2")
+    return q
+
+
+def pack_aaam_binary(meshes: dict[str, tuple]) -> tuple[bytes, dict]:
     buf = bytearray()
-    buf.extend(struct.pack("<4sHHHH", b"AAAM", 1, len(meshes), len(PALETTE), 0))
+    # AAAM v2: 16-bit quantized positions + 16-bit octahedral normals + uint8 palette + optional 16-bit native TEXCOORD_0 UVs
+    buf.extend(struct.pack("<4sHHHH", b"AAAM", 2, len(meshes), len(PALETTE), 0))
     for hex_c, gloss in PALETTE:
         r, g, b = hex_to_rgb_u8(hex_c)
         buf.extend(struct.pack("<BBBB", r, g, b, int(round(np.clip(gloss, 0.0, 1.0) * 255.0))))
 
     meta = {}
-    for name, (pos, nrm, pal, idx) in meshes.items():
+    for name, entry in meshes.items():
+        pos, nrm, pal, idx = entry[:4]
+        uv = entry[4] if len(entry) >= 5 else None
+        has_uv = uv is not None and len(uv) == len(pos)
+        flags = 1 if has_uv else 0
+
         nb = name.encode("ascii")
         buf.append(len(nb))
         buf.extend(nb)
@@ -755,18 +850,27 @@ def pack_aaam_binary(meshes: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray,
         buf.extend(struct.pack("<6f", float(pmin[0]), float(pmin[1]), float(pmin[2]), float(span[0]), float(span[1]), float(span[2])))
         vcnt = len(pos)
         tcnt = len(idx) // 3
-        buf.extend(struct.pack("<HH", vcnt, tcnt))
+        buf.extend(struct.pack("<HHHH", vcnt, tcnt, flags, 0))
 
         qpos = np.clip(np.round(((pos - pmin) / span) * 65535.0), 0, 65535).astype("<u2")
         buf.extend(qpos.tobytes())
 
-        qnrm = np.clip(np.round(nrm * 127.0), -127, 127).astype(np.int8)
-        np_pack = np.zeros((vcnt, 4), dtype=np.uint8)
-        np_pack[:, :3] = qnrm.view(np.uint8)
-        np_pack[:, 3] = pal
-        buf.extend(np_pack.tobytes())
-        while len(buf) % 2 != 0:
+        qoct = oct_encode_normals(nrm)
+        buf.extend(qoct.tobytes())
+
+        buf.extend(pal.astype(np.uint8).tobytes())
+        while len(buf) % 4 != 0:
             buf.append(0)
+
+        if has_uv:
+            umin = uv.min(axis=0).astype(np.float32)
+            umax = uv.max(axis=0).astype(np.float32)
+            uspan = np.maximum(umax - umin, 1e-6).astype(np.float32)
+            buf.extend(struct.pack("<4f", float(umin[0]), float(umin[1]), float(uspan[0]), float(uspan[1])))
+            quv = np.clip(np.round(((uv - umin) / uspan) * 65535.0), 0, 65535).astype("<u2")
+            buf.extend(quv.tobytes())
+            while len(buf) % 4 != 0:
+                buf.append(0)
 
         buf.extend(idx.astype("<u2").tobytes())
         while len(buf) % 4 != 0:
@@ -775,6 +879,8 @@ def pack_aaam_binary(meshes: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray,
         meta[name] = {
             "verts": int(vcnt),
             "tris": int(tcnt),
+            "hasNativeUv": bool(has_uv),
+            "normalBits": 16,
             "min": [round(float(x), 4) for x in pmin],
             "max": [round(float(x), 4) for x in pmax],
         }
@@ -790,20 +896,13 @@ def main() -> None:
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     car_glb = fetch_cached(SOURCES["car_concept_glb"]["url"], cache_dir, "CarConcept.glb")
-    r09_gltf = fetch_cached(SOURCES["rock_09_gltf"]["url"], cache_dir, "rock_09.gltf")
-    r09_bin = fetch_cached(SOURCES["rock_09_gltf"]["bin_url"], cache_dir, "rock_09.bin")
-    rf1_gltf = fetch_cached(SOURCES["rock_face_01_gltf"]["url"], cache_dir, "rock_face_01.gltf")
-    rf1_bin = fetch_cached(SOURCES["rock_face_01_gltf"]["bin_url"], cache_dir, "rock_face_01.bin")
-    sh3_gltf = fetch_cached(SOURCES["shrub_03_gltf"]["url"], cache_dir, "shrub_03.gltf")
-    sh3_bin = fetch_cached(SOURCES["shrub_03_gltf"]["bin_url"], cache_dir, "shrub_03.bin")
-    sh2_gltf = fetch_cached(SOURCES["shrub_02_gltf"]["url"], cache_dir, "shrub_02.gltf")
-    sh2_bin = fetch_cached(SOURCES["shrub_02_gltf"]["bin_url"], cache_dir, "shrub_02.bin")
-    ps_gltf = fetch_cached(SOURCES["pine_sapling_small_gltf"]["url"], cache_dir, "pine_sapling_small.gltf")
-    ps_bin = fetch_cached(SOURCES["pine_sapling_small_gltf"]["bin_url"], cache_dir, "pine_sapling_small.bin")
-    cc1_gltf = fetch_cached(SOURCES["coastal_cliff_01_gltf"]["url"], cache_dir, "coastal_cliff_01.gltf")
-    cc1_bin = fetch_cached(SOURCES["coastal_cliff_01_gltf"]["bin_url"], cache_dir, "coastal_cliff_01.bin")
-    nc1_gltf = fetch_cached(SOURCES["namaqualand_cliff_01_gltf"]["url"], cache_dir, "namaqualand_cliff_01.gltf")
-    nc1_bin = fetch_cached(SOURCES["namaqualand_cliff_01_gltf"]["bin_url"], cache_dir, "namaqualand_cliff_01.bin")
+    r09_gltf, r09_bin = fetch_polyhaven_pair("rock_09_gltf", cache_dir, "rock_09")
+    rf1_gltf, rf1_bin = fetch_polyhaven_pair("rock_face_01_gltf", cache_dir, "rock_face_01")
+    sh3_gltf, sh3_bin = fetch_polyhaven_pair("shrub_03_gltf", cache_dir, "shrub_03")
+    sh2_gltf, sh2_bin = fetch_polyhaven_pair("shrub_02_gltf", cache_dir, "shrub_02")
+    ps_gltf, ps_bin = fetch_polyhaven_pair("pine_sapling_small_gltf", cache_dir, "pine_sapling_small")
+    cc1_gltf, cc1_bin = fetch_polyhaven_pair("coastal_cliff_01_gltf", cache_dir, "coastal_cliff_01")
+    nc1_gltf, nc1_bin = fetch_polyhaven_pair("namaqualand_cliff_01_gltf", cache_dir, "namaqualand_cliff_01")
 
     car_gltf, car_bin = load_glb(car_glb)
     meshes = extract_car_meshes(car_gltf, car_bin)

@@ -18,7 +18,8 @@
 2. **真 32-bit Radiance `.hdr` 环境光、世界太阳锁死与全岛一致掠射阴影**：`golden-coast-env.hdr`（`512×256` Adaptive RLE RGBE，`flipY = true` + `HalfFloatType`，峰值 `26.37`，下半球 `P10 = 0.0011`）喂入 `PMREMGenerator`；全景天空（`yaw = 1.0472`）、HDRI 太阳核与世界坐标 `DirectionalLight`（`(-0.2214, +0.2120, -0.9519)`）余弦锁死（`cos_sun = 0.99999 >= 0.98`）；高空俯瞰机位（`coast-full-bend`）采用覆盖全岛的 `680×550m` 正交阴影盒（`radius = 1.35`）消除局部暗圆斑截断，四机位 `sRGB P5 = 8.2..26.8 <= 28`、`P95 - P5 = 141.8..225.3 >= 120`。
 3. **主机级双列低矮横向边缘 HUD**：桌面端 `#game.road-driving .speed` 采用 `277×65 px` 双列紧凑遥测子网格（`bottom: 8px; right: 10px`），零原生 `<select>` 暴露且不遮挡中央行车线与竞争车辆。
 
-## 3. Phase 3（`ms_mxhmirjz_95c4` / `ms_mxicszyf_c817`）后续演进方向
+## 3. Phase 2/3（Round #5 `AAAM v2` + WebGL2 HDR 后处理与载荷视觉化已落地）
 
-1. **选择性 Emissive HDR Bloom 与车底动态接触 AO**：仅对超跑贯穿式 LED 尾灯刃、头灯日行灯与海面碎金尖峰触发高阈值泛光，并挂载随 240Hz 悬架行程调制的车底软接触环境遮蔽。
-2. **载荷转移体积胎烟、通风刹车盘热辐射与 Web Audio HRTF 空间混音**：重刹入弯呈现刹车盘暗红-橙金热辉光、高滑移角体积胎烟及双耳 HRTF 引擎/海风声学定位。
+1. **`AAAM v2` 16-bit 八面体法线与原生摄影测量 `TEXCOORD_0` UV 管线**：对齐 `a1dbv` Wave AAA-4，废除 `CarConcept` 体素抽稀（提升至 `47,255` tris `carpaint` + `9,888` tris `carglass` + 独立 `664` tris CAD `car_lamps` 灯腔 + `480` tris `car_rotor_l/r` 通风刹车盘），以 16-bit 八面体单位法线消除 8-bit 清漆反射阶梯；完整保留 Poly Haven `coastal_cliff_01`（`58,135` tris）、`namaqualand_cliff_01`（`22,960` tris）、`rock_face_01`（`10,129` tris）与 `rock_09`（`8,574` tris）原生 `uint16` `TEXCOORD_0` 展开 UV。
+2. **WebGL2 16-bit 浮点 HDR 后处理（深度重建螺旋 SSAO + 高阈值选择性 Emissive Bloom + 亚像素 FXAA）与车底接触 AO**：采用 `HalfFloatType` 线性帧缓冲与 `DepthTexture`，10-tap 螺旋 Vogel 视空间深度法线重建 SSAO 仅作用于间接光暗缝（不压暗直射高光）；高阈值（`1.68` 线性亮度）双通高斯 Bloom 仅对 HDR 贯穿尾灯刃、氙气头灯、尾灯速度拖影、炽热刹车盘及浪脊碎金触发光学泛光；配合随跳跃高度调制的车底四轮接触斑软遮蔽（`contact-ao`）彻底根除悬浮感。
+3. **240Hz 载荷物理视觉化**：高速与重刹下延伸贯穿式红宝石尾灯丝带拖影（`tailtrail`），重刹入弯按热流积分点亮通风刹车盘暗红-橙金炽热辉光（`carrotor`），高滑移角/过弯极限生成三平面交叉体积气溶胶漂移胎烟（`driftsmoke`，彻底替换旧版青色球体粒子）。

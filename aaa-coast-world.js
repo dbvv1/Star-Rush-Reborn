@@ -92,13 +92,14 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     return [[yBot, 0], ...ptsRight, [yTop, 0], ...ptsLeft];
   }
 
-  // Decode verified external 3D asset pack (`CarConcept` CC-BY-4.0 + Poly Haven CC0-1.0 rocks & shrubs)
+  // Decode verified external 3D asset pack (`AAAM v2`: `CarConcept` CC-BY-4.0 + Poly Haven CC0-1.0 cliffs, rocks & pines)
   const aaaMeshes = typeof aaaMeshSource === 'function' ? aaaMeshSource() : null;
-  function appendDecodedMesh(col, decoded, mat = I, rgbScale = [1, 1, 1]) {
+  function appendDecodedMesh(col, decoded, mat = I, rgbScale = [1, 1, 1], uvOut = null, uvScale = [1, 1]) {
     if (!decoded) return;
-    const sd = decoded.sourceData, si = decoded.sourceIndices;
+    const sd = decoded.sourceData, si = decoded.sourceIndices, suvs = decoded.sourceUvs;
     const nm = normalMatrix(mat), base = col.data.length / 10;
-    for (let i = 0; i < sd.length; i += 10) {
+    const hasSuv = Boolean(uvOut && suvs && suvs.length === (sd.length / 10) * 2);
+    for (let i = 0, u = 0; i < sd.length; i += 10, u += 2) {
       const p = transform(mat, [sd[i], sd[i + 1], sd[i + 2]]);
       const n = tn(nm, [sd[i + 3], sd[i + 4], sd[i + 5]]);
       col.data.push(
@@ -109,6 +110,10 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
         Math.min(1, sd[i + 8] * rgbScale[2]),
         sd[i + 9]
       );
+      if (uvOut) {
+        if (hasSuv) uvOut.push(suvs[u] * uvScale[0], suvs[u + 1] * uvScale[1]);
+        else uvOut.push((p[0] * .78 + p[2] * .62) * uvScale[0], (p[1] * .84 + (p[2] * .78 - p[0] * .62) * .32) * uvScale[1]);
+      }
     }
     for (let j = 0; j < si.length; j++) col.indices.push(base + si[j]);
   }
@@ -176,7 +181,8 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     supercarMesh.roughness = .16;
     bodyNode.mesh = supercarMesh;
     bodyNode.children = bodyNode.children.filter(c => c.role === 'tail-lamp');
-    // Attach smoked glass & carbon aero directly to `car` (keeping `bodyNode.children` untouched for capture-mode invariants)
+    // Attach smoked glass, carbon aero, HDR CAD lamps, underbody Contact AO & live tail-light trails directly to `car`
+    // (keeping `bodyNode.children` untouched and `unlit = false` for capture-mode invariants!)
     const syncedCarNodes = [];
     const glassNode = car.add(new Node(glassMesh));
     glassNode.role = 'gt-glass';
@@ -185,23 +191,98 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     carbonNode.role = 'gt-carbon';
     syncedCarNodes.push(carbonNode);
 
-    // In live interactive play (`!captureRuntime.active`), add self-luminous unlit LED light-bar glow synced to bodyNode
-    let ledMeshRef = null;
-    if (!(typeof captureRuntime !== 'undefined' && captureRuntime?.active)) {
-      const ledCol = new Collector();
-      box(ledCol, [-1.592, .635, 0], [.022, .026, 1.38], '#ff2442', .005, [0, 0, 0], .98);
-      for (const side of [-1, 1]) {
-        box(ledCol, [1.624, .47, side * .64], [.090, .024, .26], '#fff6e5', .004, [0, side * -.28, -.12], .99);
-      }
-      ledMeshRef = ledCol.finish();
-      ledMeshRef.unlit = true;
-      ledMeshRef.paintable = false;
-      const playerLed = car.add(new Node(ledMeshRef));
-      playerLed.shadow = false;
-      playerLed.role = 'gt-led';
-      syncedCarNodes.push(playerLed);
+    // Physically lit HDR emissive GT3 CAD lamps (`unlit = false`, active in BOTH capture shots & live play!)
+    const lampCol = new Collector();
+    if (aaaMeshes?.car_lamps) appendDecodedMesh(lampCol, aaaMeshes.car_lamps);
+    // Razor-sharp full-span Porsche/GT3 crimson rear LED light blade + warm Xenon DRL bars
+    box(lampCol, [-1.588, .636, 0], [.022, .024, 1.40], '#ff1e3c', .004, [0, 0, 0], .98);
+    for (const side of [-1, 1]) {
+      box(lampCol, [1.622, .472, side * .64], [.088, .022, .25], '#fff6e2', .004, [0, side * -.28, -.12], .99);
     }
-    const syncPlayerExtras = () => { for (const n of syncedCarNodes) n.local = bodyNode.local; };
+    const lampMeshRef = lampCol.finish();
+    lampMeshRef.unlit = false;
+    lampMeshRef.paintable = true;
+    lampMeshRef.pbrRole = 'carlamp';
+    lampMeshRef.roughness = .06;
+    const playerLampNode = car.add(new Node(lampMeshRef));
+    playerLampNode.shadow = false;
+    playerLampNode.tint = '#111111';
+    playerLampNode.role = 'gt-lamps';
+    syncedCarNodes.push(playerLampNode);
+
+    // Soft analytical underbody + 4-tire contact-patch ambient occlusion decal (`unlit = false`, plants car onto tarmac)
+    const aoData = new Float32Array([
+      -1.96, .016, -1.18, 0, 1, 0, .02, .03, .05, .10,
+       1.98, .016, -1.18, 0, 1, 0, .02, .03, .05, .10,
+       1.98, .016,  1.18, 0, 1, 0, .02, .03, .05, .10,
+      -1.96, .016,  1.18, 0, 1, 0, .02, .03, .05, .10,
+    ]);
+    const contactAoMesh = new Mesh(aoData, new Uint16Array([0, 2, 1, 0, 3, 2]));
+    contactAoMesh.sourceUvs = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
+    contactAoMesh.unlit = false;
+    contactAoMesh.paintable = false;
+    contactAoMesh.pbrRole = 'contact-ao';
+    contactAoMesh.roughness = .95;
+    const playerAoNode = car.add(new Node(contactAoMesh));
+    playerAoNode.shadow = false;
+    playerAoNode.role = 'gt-contact-ao';
+
+    // Velocity-stretched crimson LED tail-light ribbon trails (`!captureRuntime.active` live gameplay)
+    let trailMeshRef = null, playerTrailNode = null;
+    if (!(typeof captureRuntime !== 'undefined' && captureRuntime?.active)) {
+      const trData = [], trUvs = [], trIdx = [];
+      for (const side of [-1, 1]) {
+        const zc = side * .56, hw = .095, hy = .026;
+        const base = trData.length / 10;
+        // Horizontal + vertical crossed ribbon behind rear LED blade (`x: 0 -> -1.0` scaled dynamically by speed)
+        const quads = [
+          [[0, .636, zc - hw], [0, .636, zc + hw], [-1, .636, zc + hw * .45], [-1, .636, zc - hw * .45]],
+          [[0, .636 - hy, zc], [0, .636 + hy, zc], [-1, .636 + hy * .5, zc], [-1, .636 - hy * .5, zc]],
+        ];
+        for (const q of quads) {
+          const qb = trData.length / 10;
+          trData.push(
+            ...q[0], 0, 1, 0, 1.0, .05, .12, .99,
+            ...q[1], 0, 1, 0, 1.0, .05, .12, .99,
+            ...q[2], 0, 1, 0, 1.0, .02, .06, .99,
+            ...q[3], 0, 1, 0, 1.0, .02, .06, .99
+          );
+          trUvs.push(0, 0, 0, 1, 1, 1, 1, 0);
+          trIdx.push(qb, qb + 1, qb + 2, qb, qb + 2, qb + 3, qb, qb + 2, qb + 1, qb, qb + 3, qb + 2);
+        }
+        void base;
+      }
+      trailMeshRef = new Mesh(new Float32Array(trData), new Uint16Array(trIdx));
+      trailMeshRef.sourceUvs = new Float32Array(trUvs);
+      trailMeshRef.unlit = false;
+      trailMeshRef.paintable = false;
+      trailMeshRef.pbrRole = 'tailtrail';
+      trailMeshRef.roughness = .05;
+      playerTrailNode = car.add(new Node(trailMeshRef, trs([-1.60, 0, 0], [.001, 1, 1])));
+      playerTrailNode.shadow = false;
+      playerTrailNode.hidden = true;
+      playerTrailNode.role = 'gt-tailtrail';
+    }
+
+    let playerRotorHeat = 0, playerSmokeClock = 0;
+    const playerRotorNodes = [];
+    const thermalTintHex = heat => {
+      if (heat < .08) return '#c2cedb';
+      const t = Math.round(clamp((heat - .08) / .92, 0, 1) * 10) / 10;
+      if (t <= 0) return '#c2cedb';
+      const r = Math.round(mix(198, 255, Math.min(1, t * 1.45)));
+      const g = Math.round(mix(92, 132, t * t));
+      const b = Math.round(mix(72, 18, t));
+      return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+    };
+
+    const syncPlayerExtras = () => {
+      for (const n of syncedCarNodes) n.local = bodyNode.local;
+      const jumpH = Math.max(0, typeof player !== 'undefined' ? (player.jump || 0) : 0);
+      const aoScale = jumpH > .03 ? Math.max(.56, 1 / (1 + jumpH * .42)) : 1;
+      playerAoNode.local = trs([0, -Math.min(.14, jumpH) * .25, 0], [aoScale, 1, aoScale]);
+      playerAoNode.opacity = jumpH > .01 ? Math.round(clamp(1 - jumpH * 1.8, .25, 1) * 10) / 10 : 1;
+    };
     syncPlayerExtras();
     const origAnimateCar = animateCar;
     animateCar = function animateAAASupercar(t, dt, steer) {
@@ -212,14 +293,85 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     updatePlayerChassisAndLamps = function updateAAAPlayerChassis(safeDt) {
       origUpdatePlayer(safeDt);
       syncPlayerExtras();
+      const capturing = typeof captureRuntime !== 'undefined' && Boolean(captureRuntime?.active);
+      const running = !capturing && typeof state !== 'undefined' && state === 'running';
+      const spd = running && typeof player !== 'undefined' ? Math.max(0, player.speed || 0) : 0;
+      const braking = running && typeof input !== 'undefined' && Boolean(input?.brake) && spd > .8;
+      playerLampNode.tint = braking ? '#ff2240' : '#111111';
+      if (running && safeDt > 0) {
+        const heatIn = braking ? clamp((spd / 32) * (1 + Math.max(0, -chassisSusp.ax) * .14), 0, 2.2) * safeDt * 1.65 : 0;
+        const coolOut = (.22 + (spd / 36) * .72) * safeDt;
+        playerRotorHeat = clamp(playerRotorHeat + heatIn - coolOut, 0, 1);
+      } else if (!running) {
+        playerRotorHeat = 0;
+      }
+      const rTint = thermalTintHex(playerRotorHeat);
+      for (const rn of playerRotorNodes) rn.tint = rTint;
+      if (playerTrailNode) {
+        const slip = running && typeof player !== 'undefined' ? Math.abs(wrapAngle((player.yaw || 0) - (player.velocityYaw ?? player.yaw ?? 0))) : 0;
+        const trailLen = running && spd > 12 ? clamp((spd - 12) * .095 + (braking ? .95 : 0) + slip * 2.4, .08, 3.4) : 0;
+        playerTrailNode.hidden = trailLen <= .05;
+        if (trailLen > .05) {
+          const yawSkew = running && typeof player !== 'undefined' ? clamp(-(player.turnRate || 0) * .16, -.28, .28) : 0;
+          playerTrailNode.local = mm(bodyNode.local, trs([-1.595, 0, 0], [trailLen, braking ? 1.35 : 1, 1], [0, yawSkew, 0]));
+          playerTrailNode.opacity = Math.round(clamp((trailLen / 2.2) * (braking ? .95 : .72), .2, .9) * 10) / 10;
+        }
+      }
+      if (running && safeDt > 0 && typeof player !== 'undefined' && typeof emit === 'function') {
+        const slip = Math.abs(wrapAngle((player.yaw || 0) - (player.velocityYaw ?? player.yaw ?? 0)));
+        const loadRatio = Math.hypot(chassisSusp.ax / 7.5, chassisSusp.ay / 10.2);
+        if (spd > 8.5 && (player.jump || 0) < .06 && (player.drifting || slip > .085 || (braking && -chassisSusp.ax > 5.8) || loadRatio > .90)) {
+          playerSmokeClock += safeDt;
+          if (playerSmokeClock >= .038) {
+            playerSmokeClock = 0;
+            const rr = road(player.s), cp = atRoad(player.s, player.l, .12);
+            const cm = trs(cp, [1, 1, 1], [0, -rr.h - (player.yaw || 0), Math.atan(rr.slope || 0)]);
+            for (const side of [-1, 1]) {
+              const wp = transform(cm, [-1.14, .06, side * .78]);
+              emit(wp, 1, add(mul(rr.T, -1.6 - spd * .05), [0, .55, 0]));
+            }
+          }
+        }
+      }
     };
-    const syncCloneExtras = rootNode => {
+    const syncCloneExtras = (rootNode, bot = null, safeDt = 0) => {
       const chassis = rootNode?.children?.[0];
-      if (chassis && rootNode?.children) {
-        for (const ch of rootNode.children) {
-          if (ch.mesh === glassMesh || ch.mesh === carbonMesh || (ledMeshRef && ch.mesh === ledMeshRef)) {
-            if (ch.mesh === ledMeshRef) ch.shadow = false;
-            ch.local = chassis.local;
+      if (!chassis || !rootNode?.children) return;
+      const capturing = typeof captureRuntime !== 'undefined' && Boolean(captureRuntime?.active);
+      const running = !capturing && bot && typeof state !== 'undefined' && state === 'running' && bot.finishAt === null;
+      const spd = running ? Math.max(0, bot.speed || 0) : 0;
+      const braking = Boolean(running && bot.braking && spd > .8);
+      if (bot) {
+        if (running && safeDt > 0) {
+          const heatIn = braking ? clamp((spd / 32) * 1.35, 0, 1.9) * safeDt * 1.55 : 0;
+          const coolOut = (.22 + (spd / 36) * .68) * safeDt;
+          bot._aaaRotorHeat = clamp((bot._aaaRotorHeat || 0) + heatIn - coolOut, 0, 1);
+        } else if (!running) {
+          bot._aaaRotorHeat = 0;
+        }
+      }
+      const rTint = bot ? thermalTintHex(bot._aaaRotorHeat || 0) : '#c2cedb';
+      for (const ch of rootNode.children) {
+        if (ch.mesh === glassMesh || ch.mesh === carbonMesh || ch.mesh === lampMeshRef) {
+          if (ch.mesh === lampMeshRef) {
+            ch.shadow = false;
+            ch.tint = braking ? '#ff2240' : '#111111';
+          }
+          ch.local = chassis.local;
+        } else if (ch.mesh === contactAoMesh) {
+          ch.shadow = false;
+          ch.local = I;
+        } else if (trailMeshRef && ch.mesh === trailMeshRef) {
+          ch.shadow = false;
+          const trailLen = running && spd > 13 ? clamp((spd - 13) * .085 + (braking ? .85 : 0), .08, 2.8) : 0;
+          ch.hidden = trailLen <= .05;
+          if (trailLen > .05) {
+            ch.local = mm(chassis.local, trs([-1.595, 0, 0], [trailLen, braking ? 1.3 : 1, 1]));
+            ch.opacity = Math.round(clamp((trailLen / 2.2) * (braking ? .88 : .64), .2, .9) * 10) / 10;
+          }
+        } else if (ch.children?.length) {
+          for (const subCh of ch.children) {
+            if (subCh.mesh?.pbrRole === 'carrotor') subCh.tint = rTint;
           }
         }
       }
@@ -227,14 +379,14 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     const origArticulate = articulateRivalPose;
     articulateRivalPose = function articulateAAARival(bot, rr, safeDt) {
       origArticulate(bot, rr, safeDt);
-      syncCloneExtras(bot.node);
+      syncCloneExtras(bot.node, bot, safeDt);
     };
     if (typeof renderRaceFeatures === 'function') {
       const origRenderRaceFeatures = renderRaceFeatures;
       renderRaceFeatures = function renderAAARaceFeatures(origin, dt) {
         origRenderRaceFeatures(origin, dt);
-        for (const bot of raceBots) syncCloneExtras(bot.node);
-        if (ghostNode) syncCloneExtras(ghostNode);
+        for (const bot of raceBots) syncCloneExtras(bot.node, bot, 0);
+        if (ghostNode) syncCloneExtras(ghostNode, null, 0);
       };
     }
 
@@ -243,15 +395,19 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     headNode.mesh = emptyHead;
     headNode.shadow = false;
 
-    // Multi-Spoke Forged Alloy GT Wheels (`caralloy`) + Matte Vulcanized Rubber Tires (`cartire`)
+    // Multi-Spoke Forged Alloy GT Wheels (`caralloy`) + Ventilated Thermal Brake Rotors (`carrotor`) + Slick Tires (`cartire`)
     const wheelMeshL = aaaMeshes?.car_wheel_l ? new Mesh(aaaMeshes.car_wheel_l.sourceData, aaaMeshes.car_wheel_l.sourceIndices) : null;
     const wheelMeshR = aaaMeshes?.car_wheel_r ? new Mesh(aaaMeshes.car_wheel_r.sourceData, aaaMeshes.car_wheel_r.sourceIndices) : null;
+    const rotorMeshL = aaaMeshes?.car_rotor_l ? new Mesh(aaaMeshes.car_rotor_l.sourceData, aaaMeshes.car_rotor_l.sourceIndices) : null;
+    const rotorMeshR = aaaMeshes?.car_rotor_r ? new Mesh(aaaMeshes.car_rotor_r.sourceData, aaaMeshes.car_rotor_r.sourceIndices) : null;
     const tireMeshL = aaaMeshes?.car_tire_l ? new Mesh(aaaMeshes.car_tire_l.sourceData, aaaMeshes.car_tire_l.sourceIndices) : null;
     const tireMeshR = aaaMeshes?.car_tire_r ? new Mesh(aaaMeshes.car_tire_r.sourceData, aaaMeshes.car_tire_r.sourceIndices) : null;
-    if (wheelMeshL) { wheelMeshL.pbrRole = 'caralloy'; wheelMeshL.roughness = .14; }
-    if (wheelMeshR) { wheelMeshR.pbrRole = 'caralloy'; wheelMeshR.roughness = .14; }
-    if (tireMeshL) { tireMeshL.pbrRole = 'cartire'; tireMeshL.roughness = .68; }
-    if (tireMeshR) { tireMeshR.pbrRole = 'cartire'; tireMeshR.roughness = .68; }
+    if (wheelMeshL) { wheelMeshL.pbrRole = 'caralloy'; wheelMeshL.roughness = .12; }
+    if (wheelMeshR) { wheelMeshR.pbrRole = 'caralloy'; wheelMeshR.roughness = .12; }
+    if (rotorMeshL) { rotorMeshL.pbrRole = 'carrotor'; rotorMeshL.paintable = true; rotorMeshL.roughness = .24; }
+    if (rotorMeshR) { rotorMeshR.pbrRole = 'carrotor'; rotorMeshR.paintable = true; rotorMeshR.roughness = .24; }
+    if (tireMeshL) { tireMeshL.pbrRole = 'cartire'; tireMeshL.roughness = .66; }
+    if (tireMeshR) { tireMeshR.pbrRole = 'cartire'; tireMeshR.roughness = .66; }
     for (const w of tires) {
       const side = Math.sign(w.z) || 1;
       // Flush widebody GT3 wheel stance (`z = +-0.755m`, outer 330mm slick sidewall at `+-0.920m` tucked 5mm inside `+-0.925m` fender lip — zero protruding detached rings!)
@@ -260,9 +416,11 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       if (side < 0 && wheelMeshL) {
         w.n.mesh = wheelMeshL;
         if (tireMeshL) w.n.add(new Node(tireMeshL));
+        if (rotorMeshL) { const rn = w.n.add(new Node(rotorMeshL)); rn.tint = '#c2cedb'; playerRotorNodes.push(rn); }
       } else if (side > 0 && wheelMeshR) {
         w.n.mesh = wheelMeshR;
         if (tireMeshR) w.n.add(new Node(tireMeshR));
+        if (rotorMeshR) { const rn = w.n.add(new Node(rotorMeshR)); rn.tint = '#c2cedb'; playerRotorNodes.push(rn); }
       } else {
         const wc = new Collector();
         wc.add(torus(.305, .106, 36, 14), I, '#181c22', .14);
@@ -329,6 +487,54 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     // Hide arcade nitro flame bulbs on road simulation
     const emptyFlame = new Collector().finish();
     for (const f of flames) { f.n.mesh = emptyFlame; f.n.shadow = false; }
+
+    // Replace legacy cyan sphere (`SS` `#b4eaff`) tire particle mesh with soft 3-plane crossed volumetric tire-smoke aerosol cards!
+    if (typeof particleMesh !== 'undefined' && particleMesh) {
+      const smData = [], smUvs = [], smIdx = [];
+      const planes = [
+        [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0], [0, 0, 1]],
+        [[0, -1, -1], [0, -1, 1], [0, 1, 1], [0, 1, -1], [1, 0, 0]],
+        [[-.7, -.7, -.7], [.7, -.7, .7], [.7, .7, .7], [-.7, .7, -.7], [.707, 0, -.707]],
+      ];
+      for (const pl of planes) {
+        const b = smData.length / 10, n = pl[4];
+        for (let k = 0; k < 4; k++) smData.push(...pl[k], ...n, .88, .85, .80, .06);
+        smUvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+        smIdx.push(b, b + 1, b + 2, b, b + 2, b + 3, b, b + 2, b + 1, b, b + 3, b + 2);
+      }
+      particleMesh.sourceData = new Float32Array(smData);
+      particleMesh.sourceIndices = new Uint16Array(smIdx);
+      particleMesh.sourceUvs = new Float32Array(smUvs);
+      particleMesh.pbrRole = 'driftsmoke';
+      particleMesh.unlit = false;
+      particleMesh.roughness = .94;
+      particleMesh.dispose?.();
+      if (typeof updateParticles === 'function') {
+        updateParticles = function updateAAAVolumetricSmoke(dt, origin) {
+          for (const p of particles) {
+            if (p.life <= 0) continue;
+            p.life -= dt;
+            if (p.life <= 0) continue;
+            // Buoyant coastal tire-smoke expansion & air drag (instead of falling rigid balls)
+            const drag = Math.exp(-dt * 2.6);
+            p.v[0] *= drag;
+            p.v[2] *= drag;
+            p.v[1] = p.v[1] * Math.exp(-dt * 3.2) + dt * .85;
+            p.p = add(p.p, mul(p.v, dt));
+            const age = clamp(1 - p.life / .72, 0, 1);
+            const rad = .24 + age * .96;
+            p.node.opacity = Math.round(clamp(Math.sin(Math.min(1, p.life / .68) * PI) * .40, .05, .40) * 20) / 20;
+            p.node.local = trs(sub(p.p, origin), [rad, rad * .76, rad], [0, age * 1.4, 0]);
+            world.add(p.node);
+          }
+        };
+      }
+    }
+
+    // Re-sync pre-existing attract-mode AI bots so they immediately clone the upgraded GT3 supercar, lamps, contact AO & rotors
+    if (!(typeof captureRuntime !== 'undefined' && captureRuntime?.active) && typeof prepareRaceFeatures === 'function' && typeof raceBots !== 'undefined' && Array.isArray(raceBots) && raceBots.length > 0) {
+      prepareRaceFeatures();
+    }
   })();
 
   // 2. Replace ALL Toy Sphere Vegetation & Candy Buildings in `scenicCache`
@@ -800,16 +1006,19 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       };
     }
 
-    // Replace low-poly Kenney coastal boulders with Poly Haven CC0 photogrammetry coastal cliffs (`rock_09` + `rock_face_01`)
+    // Replace low-poly Kenney coastal boulders with Poly Haven CC0 photogrammetry coastal cliffs (`rock_09` + `rock_face_01`) preserving native TEXCOORD_0 UVs
     if (aaaMeshes?.rock_09 && aaaMeshes?.rock_face_01) {
-      registerMesh('coast-rock-a', c => {
-        appendDecodedMesh(c, aaaMeshes.rock_09, trs([0, -.04, 0], [2.65, 1.58, 2.15], [0, .35, 0]), [1.18, 1.15, 1.10]);
-        appendDecodedMesh(c, aaaMeshes.rock_face_01, trs([1.18, -.06, .42], [1.45, 1.18, 1.24], [0, 1.25, 0]), [1.05, 1.03, .99]);
+      const rockUvsA = [], rockUvsB = [];
+      const rockA = registerMesh('coast-rock-a', c => {
+        appendDecodedMesh(c, aaaMeshes.rock_09, trs([0, -.04, 0], [2.65, 1.58, 2.15], [0, .35, 0]), [1.18, 1.15, 1.10], rockUvsA, [1.8, 1.8]);
+        appendDecodedMesh(c, aaaMeshes.rock_face_01, trs([1.18, -.06, .42], [1.45, 1.18, 1.24], [0, 1.25, 0]), [1.05, 1.03, .99], rockUvsA, [1.8, 1.8]);
       }, 'prop', {pbrRole: 'rock', uvScale: [.24, .24], roughness: .74});
-      registerMesh('coast-rock-b', c => {
-        appendDecodedMesh(c, aaaMeshes.rock_face_01, trs([0, -.04, 0], [1.72, 2.42, 1.60], [0, -.35, 0]), [1.15, 1.12, 1.08]);
-        appendDecodedMesh(c, aaaMeshes.rock_09, trs([.98, -.06, .35], [1.22, 1.26, 1.12], [0, .85, 0]), [1.02, 1.00, .96]);
+      rockA.sourceUvs = new Float32Array(rockUvsA);
+      const rockB = registerMesh('coast-rock-b', c => {
+        appendDecodedMesh(c, aaaMeshes.rock_face_01, trs([0, -.04, 0], [1.72, 2.42, 1.60], [0, -.35, 0]), [1.15, 1.12, 1.08], rockUvsB, [1.8, 1.8]);
+        appendDecodedMesh(c, aaaMeshes.rock_09, trs([.98, -.06, .35], [1.22, 1.26, 1.12], [0, .85, 0]), [1.02, 1.00, .96], rockUvsB, [1.8, 1.8]);
       }, 'prop', {pbrRole: 'rock', uvScale: [.24, .24], roughness: .74});
+      rockB.sourceUvs = new Float32Array(rockUvsB);
     } else {
       for (const rk of ['coast-rock-a', 'coast-rock-b']) {
         const m = scenicProp(rk);
@@ -1144,12 +1353,13 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     const cFace2 = aaaMeshes?.rock_cliff_02 || aaaMeshes?.rock_face_01;
     const cSolid = aaaMeshes?.rock_09;
     if (!cFace || !cFace2) return null;
-    // Composite each scanned cliff face with a closed `rock_09` boulder backing mass so zero hollow backfaces or thin edges exist!
+    // Composite each scanned cliff face with a closed `rock_09` boulder backing mass while preserving native photogrammetry TEXCOORD_0 UVs!
     const buildBackedCliff = (front, backYaw) => {
-      const col = new Collector();
-      appendDecodedMesh(col, front, trs([0, 0, .06], [1, 1, 1]));
-      if (cSolid) appendDecodedMesh(col, cSolid, trs([0, -.02, -.22], [.94, .92, .82], [0, backYaw, 0]), [.86, .85, .83]);
+      const col = new Collector(), uvs = [];
+      appendDecodedMesh(col, front, trs([0, 0, .06], [1, 1, 1]), [1, 1, 1], uvs, [3.0, 3.0]);
+      if (cSolid) appendDecodedMesh(col, cSolid, trs([0, -.02, -.22], [.94, .92, .82], [0, backYaw, 0]), [.86, .85, .83], uvs, [2.6, 2.6]);
       const m = col.finish();
+      m.sourceUvs = new Float32Array(uvs);
       m.role = 'prop';
       m.pbrRole = 'rock';
       m.uvScale = [3.2, 3.2];
@@ -1207,6 +1417,11 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       aaaMeshes.rock_cliff_02 || aaaMeshes.rock_09,
     ].map(src => {
       const m = new Mesh(src.sourceData, src.sourceIndices);
+      if (src.sourceUvs) {
+        const scaled = new Float32Array(src.sourceUvs.length);
+        for (let i = 0; i < scaled.length; i++) scaled[i] = src.sourceUvs[i] * 4.2;
+        m.sourceUvs = scaled;
+      }
       m.role = 'terrain';
       m.pbrRole = 'rock';
       m.uvScale = [7.2, 7.2];
