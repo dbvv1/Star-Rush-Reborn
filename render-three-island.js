@@ -984,7 +984,7 @@ void main(){
   for(let ci=0;ci<list.length;ci++){const cm=list[ci].mesh;if(cm&&(cm.isCoastTrackChunk||cm.pbrRole==='terrain-detail')){isCoastTrack=true;break;}}
   const s1Active=Boolean(s1Layer?.active&&isCoastTrack);
   if(activeEnvironment){
-   const wantEnv=isLow?null:activeEnvironment,wantEnvInt=isLow?0:isMed?.45:(s1Active?.78:.62);
+   const wantEnv=isLow?null:activeEnvironment,wantEnvInt=isLow?0:isMed?.45:(s1Active?.58:.62);
    if(scene.environment!==wantEnv)scene.environment=wantEnv;
    if(scene.environmentIntensity!==wantEnvInt)scene.environmentIntensity=wantEnvInt;
   }
@@ -999,7 +999,7 @@ void main(){
   lightForward.copy(lookTarget).sub(camera.position);if(lightForward.lengthSq()<1e-6)lightForward.set(0,0,-1);else lightForward.normalize();
   lightLeft.crossVectors(worldUp,lightForward);if(lightLeft.lengthSq()<1e-6)lightLeft.set(1,0,0);else lightLeft.normalize();
   if(useAaaPbr){
-   const wantSun=isLow?2.45:(highView?12.4:4.85);
+   const wantSun=isLow?2.45:(highView?12.4:(s1Active?6.0:4.85));
    if(sun.intensity!==wantSun)sun.intensity=wantSun;
    if(highView){
     // Full-island coherent raking golden-hour shadow box (eliminates clipped dark disc blob in Shot 4!)
@@ -1063,7 +1063,7 @@ void main(){
   const propMax2=isLow?115*115:175*175,smallMax2=isLow?70*70:110*110,petalMax2=32*32;
   let shadowCount=0;
   const shadowArr=contactShadow.mesh.instanceMatrix.array;
-  const s1CarBodies=[],s1WheelRims=[];
+  const s1CarBodies=[],s1WheelRims=[],s1BrakeLamps=[],s1BrakeRotors=[];
   let s1FoliageGeo=null,s1FoliageMat=null;
 
   for(let idx=0;idx<list.length;idx++){
@@ -1071,9 +1071,9 @@ void main(){
    if(!mesh.sourceIndices.length)continue;
    if(s1Active){
     if(mesh.isAaaCarBody&&(d.opacity??1)>=0.85){s1CarBodies.push(d);continue;}
-    if(mesh.isAaaCarPart&&(d.opacity??1)>=0.85)continue;
+    if(mesh.isAaaCarPart&&(d.opacity??1)>=0.85){if(mesh.pbrRole==='carlamp')s1BrakeLamps.push(d);continue;}
     if(mesh.isAaaWheelRim&&(d.opacity??1)>=0.85){s1WheelRims.push(d);continue;}
-    if(mesh.isAaaWheelPart&&(d.opacity??1)>=0.85)continue;
+    if(mesh.isAaaWheelPart&&(d.opacity??1)>=0.85){if(mesh.pbrRole==='carrotor')s1BrakeRotors.push(d);continue;}
     const pr=mesh.pbrRole||'';
     if(mesh.isLegacyGantry||mesh.role==='guide'||pr==='terrain-detail'||pr==='turf'||pr==='cliff'||pr==='rock')continue;
     if(mesh.role==='prop'&&pr==='concrete')continue;
@@ -1187,6 +1187,8 @@ void main(){
     viewOrigin:vo,
     carBodies:s1CarBodies,
     wheelRims:s1WheelRims,
+    brakeLamps:s1BrakeLamps,
+    brakeRotors:s1BrakeRotors,
     anchored:Boolean(origin),
     ox,oy,oz,
     foliageGeo:s1FoliageGeo,

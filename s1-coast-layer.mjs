@@ -417,6 +417,17 @@ diffuseColor.rgb=(cTurf*eT+cCliff*eC+cSand*eS+cStone*eV)/eSum;`
       byKind.get(item.kind).push(item);
     }
 
+    const pineAlb = texMap.get('pine:albedo');
+    const pineDepthMat = (pineAlb && typeof THREE.MeshDepthMaterial === 'function')
+      ? new THREE.MeshDepthMaterial({
+          depthPacking: THREE.RGBADepthPacking,
+          map: pineAlb,
+          alphaTest: 0.42,
+          side: THREE.DoubleSide,
+        })
+      : null;
+    if (pineDepthMat) ownedDisposables.push(pineDepthMat);
+
     const dummy = new THREE.Object3D();
     for (const [kind, items] of byKind.entries()) {
       const prims = assetPrims.get(kind);
@@ -426,6 +437,9 @@ diffuseColor.rgb=(cTurf*eT+cCliff*eC+cSand*eS+cStone*eV)/eSum;`
         inst.castShadow = kind !== 'Shrub_Coastal_A';
         inst.receiveShadow = true;
         inst.frustumCulled = false;
+        if (pineDepthMat && prim.material === archMaterials.Mat_PineFoliage) {
+          inst.customDepthMaterial = pineDepthMat;
+        }
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
           const sc = it.scale || 1;
@@ -542,14 +556,16 @@ void main(){
         ownedDisposables.push(g);
         const mname = n.material?.name || '';
         const isPaint = mname === 'Car_PrimaryPaint';
+        const isTaillamp = mname === 'Car_TaillampRuby';
+        const isRotor = mname === 'Car_BrakeRotor';
         const baseMat = sharedMats[mname] || sharedMats.Car_CarbonAero;
         if (rname.startsWith('Supercar_Body')) {
-          bodyPrims.push({geometry: g, isPaint, material: baseMat});
+          bodyPrims.push({geometry: g, isPaint, isTaillamp, material: baseMat});
         } else if (rname.startsWith('Supercar_Wheel_L') || rname.startsWith('Supercar_Rotor_L')) {
-          wheelLPrims.push({geometry: g, material: baseMat});
+          wheelLPrims.push({geometry: g, isRotor, material: baseMat});
           const gR = cloneGeoMirroredZ(g);
           ownedDisposables.push(gR);
-          wheelRPrims.push({geometry: gR, material: baseMat});
+          wheelRPrims.push({geometry: gR, isRotor, material: baseMat});
         }
       });
     }
@@ -573,12 +589,19 @@ void main(){
         specularIntensity: 1.45,
         envMapIntensity: 2.85,
       });
-      ownedDisposables.push(paintMat);
+      const taillampMat = new THREE.MeshStandardMaterial({
+        color: '#ff1632', emissive: new THREE.Color('#ff1430'), emissiveIntensity: 4.5, roughness: 0.05, metalness: 0.12, envMapIntensity: 1.5,
+      });
+      const rotorMat = new THREE.MeshPhysicalMaterial({
+        color: '#b8c3d0', emissive: new THREE.Color('#ff3c08'), emissiveIntensity: 0.0, roughness: 0.22, metalness: 0.88, clearcoat: 0.35, envMapIntensity: 2.3,
+      });
+      ownedDisposables.push(paintMat, taillampMat, rotorMat);
 
       const bodyGroup = new THREE.Group();
       bodyGroup.matrixAutoUpdate = false;
       for (const p of carTemplate.bodyPrims) {
-        const mesh = new THREE.Mesh(p.geometry, p.isPaint ? paintMat : p.material);
+        const mat = p.isPaint ? paintMat : (p.isTaillamp ? taillampMat : p.material);
+        const mesh = new THREE.Mesh(p.geometry, mat);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         bodyGroup.add(mesh);
@@ -596,7 +619,7 @@ void main(){
         const gL = new THREE.Group();
         gL.matrixAutoUpdate = false;
         for (const p of carTemplate.wheelLPrims) {
-          const mesh = new THREE.Mesh(p.geometry, p.material);
+          const mesh = new THREE.Mesh(p.geometry, p.isRotor ? rotorMat : p.material);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           gL.add(mesh);
@@ -607,7 +630,7 @@ void main(){
         const gR = new THREE.Group();
         gR.matrixAutoUpdate = false;
         for (const p of carTemplate.wheelRPrims) {
-          const mesh = new THREE.Mesh(p.geometry, p.material);
+          const mesh = new THREE.Mesh(p.geometry, p.isRotor ? rotorMat : p.material);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           gR.add(mesh);
@@ -617,7 +640,7 @@ void main(){
       }
 
       carsRoot.add(bodyGroup);
-      carPool.push({bodyGroup, paintMat, wheelsL, wheelsR, lastHex: ''});
+      carPool.push({bodyGroup, paintMat, taillampMat, rotorMat, wheelsL, wheelsR, lastHex: '', lastBraking: false, lastRotorTint: ''});
     }
     return carPool[slotIdx];
   }
@@ -639,6 +662,8 @@ void main(){
     viewOrigin,
     carBodies,
     wheelRims,
+    brakeLamps = [],
+    brakeRotors = [],
     anchored,
     isLow,
   }) {
@@ -692,6 +717,45 @@ void main(){
       if (slot.lastHex !== hex) {
         slot.lastHex = hex;
         slot.paintMat.color.set(hex);
+      }
+
+      // Sync dynamic ruby brake-lamp flare & incandescent ventilated brake rotor heat
+      let braking = false;
+      for (let li = 0; li < brakeLamps.length; li++) {
+        const lItem = brakeLamps[li];
+        const lm = anchored ? lItem.worldM : null;
+        const m = lm || lItem.m;
+        const lx = lm ? m[12] - vo[0] : m[12], ly = lm ? m[13] - vo[1] : m[13], lz = lm ? m[14] - vo[2] : m[14];
+        const dx = lx - cPose.tx, dy = ly - cPose.ty, dz = lz - cPose.tz;
+        if (dx * dx + dy * dy + dz * dz < 2.2 * 2.2) {
+          if (String(lItem.tint || '').toLowerCase() === '#ff2240') braking = true;
+          break;
+        }
+      }
+      if (slot.lastBraking !== braking) {
+        slot.lastBraking = braking;
+        slot.taillampMat.emissiveIntensity = braking ? 11.5 : 4.5;
+      }
+
+      let rotorTint = '#c2cedb';
+      for (let ri = 0; ri < brakeRotors.length; ri++) {
+        const rItem = brakeRotors[ri];
+        const rm = anchored ? rItem.worldM : null;
+        const m = rm || rItem.m;
+        const rx = rm ? m[12] - vo[0] : m[12], ry = rm ? m[13] - vo[1] : m[13], rz = rm ? m[14] - vo[2] : m[14];
+        const dx = rx - cPose.tx, dy = ry - cPose.ty, dz = rz - cPose.tz;
+        if (dx * dx + dy * dy + dz * dz < 2.6 * 2.6 && rItem.tint) {
+          rotorTint = String(rItem.tint).toLowerCase();
+          break;
+        }
+      }
+      if (slot.lastRotorTint !== rotorTint) {
+        slot.lastRotorTint = rotorTint;
+        const rc = new THREE.Color(rotorTint);
+        const heat = Math.max(0, Math.min(1, (rc.r - rc.b) * 1.35));
+        slot.rotorMat.color.copy(rc);
+        slot.rotorMat.emissive.setRGB(1.0, 0.22 + heat * 0.36, 0.03 + heat * 0.08);
+        slot.rotorMat.emissiveIntensity = heat > 0.06 ? (heat * heat * 5.2) : 0.0;
       }
 
       let lUsed = 0, rUsed = 0;
