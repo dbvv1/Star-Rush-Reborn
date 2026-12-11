@@ -5,6 +5,10 @@
     512,
     512
   ],
+  "normalOrmResolution": [
+    256,
+    256
+  ],
   "waterResolution": [
     512,
     512
@@ -35,10 +39,10 @@
       "prompt": "360-degree equirectangular full-sphere environment skybox panorama of a golden hour Japanese Pacific Ocean coastline, clear deep cobalt-azure zenith sky grading into warm apricot-gold horizon mist, low golden sun glowing through scattered golden cumulus clouds over a calm distant ocean horizon",
       "sunUv": [
         0.6196,
-        0.458
+        0.432
       ],
-      "sunPeakHdr": 22.5,
-      "yaw": -0.75
+      "sunPeakHdr": 24.5,
+      "yaw": 1.0472
     },
     "asphalt": {
       "file": "source/nb-asphalt.webp",

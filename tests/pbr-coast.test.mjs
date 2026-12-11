@@ -5,7 +5,8 @@ import {readFileSync} from 'node:fs';
 import {Window} from 'happy-dom';
 import {build} from 'esbuild';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
-import {loadPbrCoastAssets} from '../pbr-coast-assets.mjs';
+import {loadPbrCoastAssets,loadAaaMeshAssets} from '../pbr-coast-assets.mjs';
+import {decodeAaaMeshPack} from '../aaa-meshes-runtime.mjs';
 import {clientSource} from '../build.mjs';
 
 test('Nano Banana PBR & 32-bit Radiance .hdr IBL asset verification gate passes and serves immutable routes', async () => {
@@ -53,17 +54,28 @@ test('Nano Banana PBR & 32-bit Radiance .hdr IBL asset verification gate passes 
   assert.equal(normalBytes.toString('ascii', 12, 16), 'VP8L', 'Normal map served over HTTP must remain lossless VP8L');
 
   // Authoring recipes and raw sources are never exposed as public runtime endpoints
-  for (const hidden of ['/assets/pbr-coast/recipe.json', '/assets/pbr-coast/source/nb-asphalt.webp']) {
+  for (const hidden of ['/assets/pbr-coast/recipe.json', '/assets/pbr-coast/source/nb-asphalt.webp', '/assets/pbr-coast/aaa-meshes.bin']) {
     assert.equal((await worker.fetch(new Request('https://race.test' + hidden), {})).status, 404);
   }
+
+  const meshPack = decodeAaaMeshPack(loadAaaMeshAssets().base64);
+  assert.ok(meshPack.car_paint.tris >= 14000, 'CarConcept GT supercar body has smooth high-precision >14k triangles');
+  assert.ok(meshPack.car_glass.tris >= 3500, 'CarConcept canopy glass has smooth >3.5k triangles');
+  assert.equal(meshPack.car_wheel_r.tris, meshPack.car_wheel_l.tris, 'Runtime Z-mirroring reconstructs right forged wheel');
+  assert.equal(meshPack.car_tire_r.tris, meshPack.car_tire_l.tris, 'Runtime Z-mirroring reconstructs right tire tread');
+  assert.ok(meshPack.coastal_cliff_01.tris >= 15000 && meshPack.rock_cliff_02.tris >= 9000, 'Poly Haven CC0 coastal cliff escarpments have >15k and >9k photogrammetry triangles');
+  assert.ok(meshPack.rock_09.tris >= 4000 && meshPack.rock_face_01.tris >= 4000, 'Poly Haven CC0 coastal rocks have >4k photogrammetry triangles');
+  assert.ok(meshPack.pine_tree_cc0.tris >= 3500 && meshPack.shrub_02.tris >= 3500 && meshPack.shrub_03.tris >= 1500, 'Poly Haven CC0 pine tree and coastal shrubs have rich botanical triangles');
 });
 
-test('AAA coast-island-v1 world replaces chibi head, sphere trees, and purple start tube while preserving baseline fallback', async () => {
+test('AAA coast-island-v1 world replaces chibi head, floating rival cones, sphere trees, and purple start tube while preserving baseline fallback', async () => {
   const hooks = `window.__aaaProbe = {
     get bodyMesh() { return bodyNode.mesh; },
     get headMesh() { return headNode.mesh; },
     get wheelMesh() { return tires[0].n.mesh; },
     get chunk0() { return chunks.get(0); },
+    get peerMarkerTris() { return peerMarkers.reduce((s, m) => s + (m?.sourceIndices?.length || 0), 0); },
+    get backdropRockNodes() { buildLandscape(); return landscapeNode.children.filter(c => c.mesh?.pbrRole === 'rock').length; },
     scenic(k) { return scenicCache.get(k) || scenicProp(k); },
   };`;
   const bundle = (await build({
@@ -86,8 +98,11 @@ test('AAA coast-island-v1 world replaces chibi head, sphere trees, and purple st
 
     const p = w.__aaaProbe;
     assert.equal(p.bodyMesh.pbrRole, 'carpaint', 'GT supercar body uses Clearcoat carpaint PBR role');
+    assert.ok(p.bodyMesh.sourceIndices.length >= 30000, 'GT supercar body renders high-precision >10k triangles');
     assert.equal(p.headMesh.sourceIndices.length, 0, 'Chibi sphere driver head is completely eliminated');
-    assert.equal(p.wheelMesh.pbrRole, 'caralloy', '10-spoke forged alloy wheel uses metallic PBR role');
+    assert.equal(p.peerMarkerTris, 0, 'Floating pastel peerMarker cones above rival cars are completely eliminated');
+    assert.ok(p.backdropRockNodes >= 15, 'Distant sea stacks render as instanced rock PBR nodes separated from turf terrain');
+    assert.equal(p.wheelMesh.pbrRole, 'caralloy', 'Multi-spoke forged alloy wheel uses metallic PBR role');
     assert.equal(p.chunk0.node.mesh.pbrRole, 'asphalt', 'Roadway chunk uses spline-UV asphalt PBR role');
     const expectedUvLen = (p.chunk0.node.mesh.sourceData.length / 10) * 2;
     assert.equal(p.chunk0.node.mesh.sourceUvs?.constructor?.name, 'Float32Array', 'Asphalt sourceUvs is a Float32Array');

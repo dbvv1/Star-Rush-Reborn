@@ -92,115 +92,79 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     return [[yBot, 0], ...ptsRight, [yTop, 0], ...ptsLeft];
   }
 
-  // 1. Rebuild Closed-Cockpit Mid-Engine GT Supercar
+  // Decode verified external 3D asset pack (`CarConcept` CC-BY-4.0 + Poly Haven CC0-1.0 rocks & shrubs)
+  const aaaMeshes = typeof aaaMeshSource === 'function' ? aaaMeshSource() : null;
+  function appendDecodedMesh(col, decoded, mat = I, rgbScale = [1, 1, 1]) {
+    if (!decoded) return;
+    const sd = decoded.sourceData, si = decoded.sourceIndices;
+    const nm = normalMatrix(mat), base = col.data.length / 10;
+    for (let i = 0; i < sd.length; i += 10) {
+      const p = transform(mat, [sd[i], sd[i + 1], sd[i + 2]]);
+      const n = tn(nm, [sd[i + 3], sd[i + 4], sd[i + 5]]);
+      col.data.push(
+        p[0], p[1], p[2],
+        n[0], n[1], n[2],
+        Math.min(1, sd[i + 6] * rgbScale[0]),
+        Math.min(1, sd[i + 7] * rgbScale[1]),
+        Math.min(1, sd[i + 8] * rgbScale[2]),
+        sd[i + 9]
+      );
+    }
+    for (let j = 0; j < si.length; j++) col.indices.push(base + si[j]);
+  }
+
+  // 1. Rebuild Closed-Cockpit Mid-Engine GT Supercar (`CarConcept` high-precision 35.8k-tri sculpted mesh + aero GT wing)
   (() => {
-    const tintCyan = '#5ec2e6'; // Triggers `gg - r > .14 && b - r > .2` for player/AI/ghost clearcoat tinting
-    const paintCol = new Collector();
-    // Sculpted 17-station smooth-curve GT3 / mid-engine supercar bodywork with pronounced wheel-arch haunches
-    addLoftedHull(paintCol, [
-      {x: -1.62, ring: bodyRing(.31, .59, .73, .64, .75, .60, .00)},
-      {x: -1.48, ring: bodyRing(.27, .63, .77, .71, .82, .66, .01)},
-      {x: -1.24, ring: bodyRing(.24, .67, .80, .75, .88, .69, .04)},
-      {x: -1.02, ring: bodyRing(.23, .70, .82, .77, .91, .70, .06)}, // Muscular rear wheel-arch haunch
-      {x: -0.78, ring: bodyRing(.22, .67, .80, .75, .86, .66, .03)},
-      {x: -0.46, ring: bodyRing(.21, .65, .79, .73, .81, .62, .00)},
-      {x: -0.12, ring: bodyRing(.21, .64, .78, .72, .78, .60, .00)}, // Pinched mid-engine wasp waist
-      {x:  0.24, ring: bodyRing(.21, .64, .77, .73, .80, .61, .00)},
-      {x:  0.58, ring: bodyRing(.21, .65, .75, .74, .83, .63, .02)},
-      {x:  0.86, ring: bodyRing(.22, .67, .74, .76, .88, .65, .05)},
-      {x:  1.06, ring: bodyRing(.22, .66, .72, .76, .89, .64, .06)}, // Sculpted front fender arch crest
-      {x:  1.26, ring: bodyRing(.22, .60, .66, .74, .84, .60, .03)},
-      {x:  1.44, ring: bodyRing(.22, .52, .58, .69, .77, .54, .00)},
-      {x:  1.58, ring: bodyRing(.23, .44, .49, .61, .68, .46, .00)},
-      {x:  1.67, ring: bodyRing(.235, .37, .42, .50, .56, .37, .00)},
-      {x:  1.72, ring: bodyRing(.24, .32, .36, .38, .43, .27, .00)}, // Low shark-nose aero tip
-    ], tintCyan, .88);
-
-    // Sculpted A-pillars, C-pillar flying buttresses, wing mirrors & dark wheel-well housings
-    for (const side of [-1, 1]) {
-      bar(paintCol, [.72, .73, side * .52], [.16, 1.035, side * .44], .036, tintCyan, .88);
-      bar(paintCol, [.16, 1.035, side * .44], [-.44, 1.005, side * .42], .040, tintCyan, .88);
-      bar(paintCol, [-.44, 1.005, side * .42], [-1.28, .78, side * .57], .048, tintCyan, .88);
-      bar(paintCol, [.44, .71, side * .74], [.38, .81, side * .89], .019, '#1b2028', .38);
-      box(paintCol, [.36, .82, side * .92], [.17, .062, .12], tintCyan, .026, [0, side * .16, 0], .88);
-      for (const wx of [-1.02, 1.06]) {
-        paintCol.add(CY, trs([wx, .41, side * .73], [.345, .24, .345], [PI / 2, 0, 0]), '#0d1016', .08);
-      }
-    }
-    // Roof center aero spine & NACA snorkel scoop
-    box(paintCol, [-.16, 1.03, 0], [.64, .036, .82], tintCyan, .016, [0, 0, -.03], .88);
-    box(paintCol, [-.22, 1.06, 0], [.36, .048, .22], '#181e27', .014, [0, 0, -.04], .45);
-
-    // Authentic GT automotive metallic liveries for AI rivals
+    // Authentic GT automotive pearl/metallic liveries for AI rivals
     if (typeof rivalPaint !== 'undefined' && Array.isArray(rivalPaint)) {
-      rivalPaint[0] = '#b81424'; // Rosso Corsa Metallic Crimson
-      rivalPaint[1] = '#556170'; // Suzuka Gunmetal Titanium
-      rivalPaint[2] = '#cc5b14'; // Papaya Metallic GT Amber
+      rivalPaint[0] = '#dc1c2e'; // Rosso Corsa Metallic Crimson
+      rivalPaint[1] = '#9ba8b8'; // Weissach Silver-Titanium Pearl
+      rivalPaint[2] = '#ed6a18'; // McLaren Papaya GT Amber
     }
 
-    // Smoked Teardrop Panoramic Canopy Glass (dedicated dielectric `carglass` Physical BRDF for crisp sky Fresnel)
-    const glassCol = new Collector();
-    addLoftedHull(glassCol, [
-      {x: -1.20, ring: bodyRing(.72, .77, .81, .32, .43, .30)},
-      {x: -0.92, ring: bodyRing(.73, .83, .90, .40, .49, .36)},
-      {x: -0.62, ring: bodyRing(.73, .89, .98, .46, .53, .40)},
-      {x: -0.28, ring: bodyRing(.73, .92, 1.02, .49, .55, .42)},
-      {x:  0.12, ring: bodyRing(.73, .93, 1.025, .50, .55, .42)},
-      {x:  0.44, ring: bodyRing(.71, .85, .92, .50, .55, .43)},
-      {x:  0.66, ring: bodyRing(.70, .77, .81, .48, .53, .40)},
-      {x:  0.82, ring: bodyRing(.68, .72, .74, .44, .49, .36)},
-    ], '#101d2c', .99);
-    const glassMesh = glassCol.finish();
+    let supercarMesh, glassMesh, carbonMesh;
+    if (aaaMeshes?.car_paint && aaaMeshes?.car_glass && aaaMeshes?.car_carbon) {
+      supercarMesh = new Mesh(aaaMeshes.car_paint.sourceData, aaaMeshes.car_paint.sourceIndices);
+      glassMesh = new Mesh(aaaMeshes.car_glass.sourceData, aaaMeshes.car_glass.sourceIndices);
+      const carbonCol = new Collector();
+      appendDecodedMesh(carbonCol, aaaMeshes.car_carbon);
+      // Twin brushed-titanium exhaust tips (sculpted 3D cambered Swan-Neck GT3 wing is compiled inside car_carbon)
+      const cTi = '#b8cce2', cTiBlue = '#4b6e9e';
+      for (const side of [-1, 1]) {
+        carbonCol.add(CY, trs([-1.56, .34, side * .35], [.070, .12, .070], [0, 0, PI / 2]), cTi, .88);
+        carbonCol.add(torus(.067, .013, 20, 6), trs([-1.615, .34, side * .35], [1, 1, 1], [0, PI / 2, 0]), cTiBlue, .92);
+      }
+      carbonMesh = carbonCol.finish();
+    } else {
+      const tintCyan = '#5ec2e6';
+      const paintCol = new Collector();
+      addLoftedHull(paintCol, [
+        {x: -1.62, ring: bodyRing(.31, .59, .73, .64, .75, .60, .00)},
+        {x: -1.02, ring: bodyRing(.23, .70, .82, .77, .91, .70, .06)},
+        {x:  0.00, ring: bodyRing(.21, .64, .78, .72, .78, .60, .00)},
+        {x:  1.06, ring: bodyRing(.22, .66, .72, .76, .89, .64, .06)},
+        {x:  1.72, ring: bodyRing(.24, .32, .36, .38, .43, .27, .00)},
+      ], tintCyan, .88);
+      supercarMesh = paintCol.finish();
+      const glassCol = new Collector();
+      addLoftedHull(glassCol, [
+        {x: -1.20, ring: bodyRing(.72, .77, .81, .32, .43, .30)},
+        {x:  0.12, ring: bodyRing(.73, .93, 1.025, .50, .55, .42)},
+        {x:  0.82, ring: bodyRing(.68, .72, .74, .44, .49, .36)},
+      ], '#101d2c', .99);
+      glassMesh = glassCol.finish();
+      carbonMesh = new Collector().finish();
+    }
+
     glassMesh.paintable = false;
     glassMesh.pbrRole = 'carglass';
     glassMesh.roughness = .022;
-
-    // Carbon-Fiber Aero Package (dedicated `carcarbon` Physical BRDF: Splitter, Skirts, Swan-Neck Wing, Diffuser, Titanium Exhausts)
-    const carbonCol = new Collector();
-    const cDark = '#181d24', cWeave = '#262e3a', cTi = '#9bb0c9', cTiBlue = '#4b6e9e';
-    box(carbonCol, [1.58, .20, 0], [.36, .034, 1.64], cDark, .012, [0, 0, 0], .45);
-    box(carbonCol, [1.66, .31, 0], [.10, .14, 1.12], '#0f1319', .02, [0, 0, 0], .25);
-    for (const side of [-1, 1]) {
-      box(carbonCol, [1.56, .28, side * .79], [.24, .13, .03], cWeave, .008, [.14, side * .18, 0], .45);
-      box(carbonCol, [-.12, .20, side * .84], [1.86, .036, .14], cDark, .012, [0, 0, 0], .45);
-      box(carbonCol, [-.68, .29, side * .87], [.24, .17, .026], cWeave, .008, [0, 0, 0], .45);
-      box(carbonCol, [-.36, .54, side * .82], [.62, .24, .06], '#10141b', .02, [0, side * -.08, 0], .25);
-      bar(carbonCol, [-1.24, .77, side * .42], [-1.42, 1.11, side * .42], .028, cDark, .45);
-      bar(carbonCol, [-1.42, 1.11, side * .42], [-1.48, 1.07, side * .42], .024, cDark, .45);
-      box(carbonCol, [-1.46, 1.04, side * .84], [.38, .22, .026], cWeave, .008, [0, 0, -.05], .50);
-    }
-    box(carbonCol, [-1.46, 1.07, 0], [.30, .036, 1.70], cWeave, .012, [0, 0, .09], .55);
-    box(carbonCol, [-1.58, 1.095, 0], [.035, .032, 1.66], cDark, .006, [0, 0, 0], .45);
-    box(carbonCol, [-1.59, .54, 0], [.06, .22, 1.38], '#0e1218', .02, [0, 0, 0], .25);
-    box(carbonCol, [-1.56, .26, 0], [.26, .15, 1.46], cDark, .02, [0, 0, .08], .40);
-    for (let f = -2; f <= 2; f++) {
-      box(carbonCol, [-1.59, .25, f * .26], [.24, .16, .024], cWeave, .005, [0, 0, 0], .45);
-    }
-    for (let k = 0; k < 4; k++) {
-      box(carbonCol, [-.62 - k * .15, .89 - k * .032, 0], [.08, .022, .62], cDark, .006, [0, 0, -.12], .40);
-    }
-    for (const side of [-1, 1]) {
-      carbonCol.add(CY, trs([-1.63, .38, side * .36], [.076, .14, .076], [0, 0, PI / 2]), cTi, .82);
-      carbonCol.add(torus(.072, .014, 20, 6), trs([-1.69, .38, side * .36], [1, 1, 1], [0, PI / 2, 0]), cTiBlue, .88);
-      carbonCol.add(CY, trs([-1.695, .38, side * .36], [.056, .02, .056], [0, 0, PI / 2]), '#0b0d12', .1);
-    }
-    const carbonMesh = carbonCol.finish();
     carbonMesh.paintable = false;
     carbonMesh.pbrRole = 'carcarbon';
-    carbonMesh.roughness = .28;
-
-    // Integrated ruby tail-light housing & warm projector headlamp optics
-    box(paintCol, [-1.608, .635, 0], [.026, .042, 1.36], '#d41934', .01, [0, 0, 0], .92);
-    box(paintCol, [-1.615, .635, 0], [.018, .022, 1.30], '#ff4a60', .006, [0, 0, 0], .98);
-    for (const side of [-1, 1]) {
-      box(paintCol, [-1.605, .635, side * .56], [.030, .066, .28], '#eb213e', .012, [0, 0, 0], .95);
-      box(paintCol, [1.59, .49, side * .56], [.12, .046, .28], '#fff3d6', .01, [0, side * -.28, -.12], .95);
-    }
-
-    const supercarMesh = paintCol.finish();
+    carbonMesh.roughness = .27;
     supercarMesh.paintable = true;
     supercarMesh.pbrRole = 'carpaint';
-    supercarMesh.roughness = .15;
+    supercarMesh.roughness = .16;
     bodyNode.mesh = supercarMesh;
     bodyNode.children = bodyNode.children.filter(c => c.role === 'tail-lamp');
     // Attach smoked glass & carbon aero directly to `car` (keeping `bodyNode.children` untouched for capture-mode invariants)
@@ -270,30 +234,64 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     headNode.mesh = emptyHead;
     headNode.shadow = false;
 
-    // 10-Spoke Forged Alloy GT Wheels + Ventilated Steel Rotors + Gold Brake Calipers (outer face unobstructed!)
+    // Multi-Spoke Forged Alloy GT Wheels (`caralloy`) + Matte Vulcanized Rubber Tires (`cartire`)
+    const wheelMeshL = aaaMeshes?.car_wheel_l ? new Mesh(aaaMeshes.car_wheel_l.sourceData, aaaMeshes.car_wheel_l.sourceIndices) : null;
+    const wheelMeshR = aaaMeshes?.car_wheel_r ? new Mesh(aaaMeshes.car_wheel_r.sourceData, aaaMeshes.car_wheel_r.sourceIndices) : null;
+    const tireMeshL = aaaMeshes?.car_tire_l ? new Mesh(aaaMeshes.car_tire_l.sourceData, aaaMeshes.car_tire_l.sourceIndices) : null;
+    const tireMeshR = aaaMeshes?.car_tire_r ? new Mesh(aaaMeshes.car_tire_r.sourceData, aaaMeshes.car_tire_r.sourceIndices) : null;
+    if (wheelMeshL) { wheelMeshL.pbrRole = 'caralloy'; wheelMeshL.roughness = .14; }
+    if (wheelMeshR) { wheelMeshR.pbrRole = 'caralloy'; wheelMeshR.roughness = .14; }
+    if (tireMeshL) { tireMeshL.pbrRole = 'cartire'; tireMeshL.roughness = .68; }
+    if (tireMeshR) { tireMeshR.pbrRole = 'cartire'; tireMeshR.roughness = .68; }
     for (const w of tires) {
       const side = Math.sign(w.z) || 1;
-      const wc = new Collector();
-      // Wide low-profile performance tire carcass & recessed inner drum (half-width 0.075 so spokes sit proudly outside!)
-      wc.add(torus(.305, .106, 36, 14), I, '#181c22', .14);
-      wc.add(CY, trs([0, 0, -side * .018], [.295, .15, .295], [PI / 2, 0, 0]), '#14181e', .12);
-      // Outer forged champagne-silver alloy rim barrel & machined lip (proud at z = side * 0.106)
-      wc.add(torus(.242, .022, 32, 8), translation(0, 0, side * .104), '#dce4ee', .88);
-      wc.add(CY, trs([0, 0, side * .062], [.228, .022, .228], [PI / 2, 0, 0]), '#272e3a', .45);
-      // Inner ventilated steel brake rotor & gold 6-piston caliper
-      wc.add(CY, trs([0, 0, side * .076], [.192, .020, .192], [PI / 2, 0, 0]), '#95a1b0', .72);
-      box(wc, [-.12, .06, side * .088], [.078, .135, .042], '#e6a82e', .012, [0, 0, .42], .72);
-      // 10-spoke forged Y-split alloy spokes + anodized center-lock nut
-      for (let j = 0; j < 10; j++) {
-        const a = j * TAU / 10 + (j % 2 ? .07 : -.07);
-        bar(wc, [Math.cos(a) * .048, Math.sin(a) * .048, side * .102], [Math.cos(a) * .238, Math.sin(a) * .238, side * .110], .015, '#d6dfe9', .88);
+      // Flush wide-track GT3 wheel stance (`z = +-0.908m`) so multi-spoke forged silver rims sit proud at the fender lip
+      w.z = side * .908;
+      w.n.children = [];
+      if (side < 0 && wheelMeshL) {
+        w.n.mesh = wheelMeshL;
+        if (tireMeshL) w.n.add(new Node(tireMeshL));
+      } else if (side > 0 && wheelMeshR) {
+        w.n.mesh = wheelMeshR;
+        if (tireMeshR) w.n.add(new Node(tireMeshR));
+      } else {
+        const wc = new Collector();
+        wc.add(torus(.305, .106, 36, 14), I, '#181c22', .14);
+        wc.add(torus(.242, .022, 32, 8), translation(0, 0, side * .104), '#dce4ee', .88);
+        const wm = wc.finish();
+        wm.pbrRole = 'caralloy'; wm.roughness = .20;
+        w.n.mesh = wm;
       }
-      wc.add(CY, trs([0, 0, side * .108], [.050, .024, .050], [PI / 2, 0, 0]), '#1d232d', .55);
-      wc.add(torus(.036, .010, 16, 6), translation(0, 0, side * .120), '#e04236', .78);
-      const wheelMesh = wc.finish();
-      wheelMesh.pbrRole = 'caralloy';
-      wheelMesh.roughness = .20;
-      w.n.mesh = wheelMesh;
+    }
+
+    // Eliminate ALL floating inverted pastel cones (`peerMarkers` at y = 2.55m above rival cars in `network.js`)!
+    if (typeof peerMarkers !== 'undefined' && Array.isArray(peerMarkers)) {
+      for (const pm of peerMarkers) {
+        if (pm) {
+          pm.sourceData = new Float32Array(0);
+          pm.sourceIndices = new Uint16Array(0);
+          pm.count = 0;
+          pm.dispose?.();
+        }
+      }
+    }
+
+    // Replace pastel 3D tube racing-line arrows with flush thermoplastic asphalt apex chevrons (preserves tier count contract)
+    if (typeof routeArrowMeshes !== 'undefined' && Array.isArray(routeArrowMeshes)) {
+      const arrowCols = ['#d8d2c5', '#c87628'];
+      for (let ai = 0; ai < routeArrowMeshes.length; ai++) {
+        const am = routeArrowMeshes[ai];
+        if (!am) continue;
+        const ac = new Collector();
+        box(ac, [-.22, .004, -.17], [.52, .006, .075], arrowCols[ai % 2], .002, [0, .54, 0], .12);
+        box(ac, [-.22, .004, .17], [.52, .006, .075], arrowCols[ai % 2], .002, [0, -.54, 0], .12);
+        const built = ac.finish();
+        am.sourceData = built.sourceData;
+        am.sourceIndices = built.sourceIndices;
+        am.count = built.count;
+        am.roughness = .68;
+        am.dispose?.();
+      }
     }
 
     // Replace toy roadside traffic cones & pink striped barriers with galvanized highway bollards & concrete Jersey barriers
@@ -382,7 +380,21 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
 
     function addPinePad(c, center, rx, ry, rz, yawAngle, colMain, colTop) {
       const [cx, cy, cz] = center;
-      addOrganicFoliageVolume(c, [cx, cy, cz], rx * .92, ry * .84, rz * .90, yawAngle, '#162819', colMain, colTop);
+      // Dense inner dark-needle core prevents sparse see-through gaps while outer Poly Haven CC0 botanical clusters give crisp leafy detail
+      addOrganicFoliageVolume(c, [cx, cy - ry * .06, cz], rx * .84, ry * .76, rz * .82, yawAngle, '#142617', colMain, colTop);
+      if (aaaMeshes?.pine_cluster) {
+        appendDecodedMesh(c, aaaMeshes.pine_cluster, trs([cx, cy + ry * .04, cz], [rx * 1.18, ry * 1.12, rz * 1.15], [0, yawAngle, 0]), [.94, 1.04, .88]);
+        for (let i = 0; i < 3; i++) {
+          const a = yawAngle + i * (TAU / 3) + .48;
+          appendDecodedMesh(
+            c,
+            aaaMeshes.pine_cluster,
+            trs([cx + Math.cos(a) * rx * .50, cy - ry * .04 + (i % 2) * ry * .16, cz + Math.sin(a) * rz * .50], [rx * .78, ry * .82, rz * .76], [0, a + .85, 0]),
+            [.88, 1.00, .85]
+          );
+        }
+        return;
+      }
       for (let i = 0; i < 3; i++) {
         const a = yawAngle + i * (TAU / 3) + .45;
         addOrganicFoliageVolume(
@@ -394,49 +406,43 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     }
 
     function buildCoastalBlackPine(c, variant = 0) {
+      if (aaaMeshes?.pine_tree_cc0) {
+        const leanZ = variant === 0 ? -.07 : variant === 1 ? .08 : -.04;
+        const yawBase = variant * 2.09;
+        appendDecodedMesh(c, aaaMeshes.pine_tree_cc0, trs([0, -.06, 0], [1.22, 1.24, 1.22], [0, yawBase, leanZ]), [1.0, 1.02, .96]);
+        if (aaaMeshes.shrub_02) {
+          appendDecodedMesh(c, aaaMeshes.shrub_02, trs([variant % 2 ? .42 : -.44, 2.35, .24], [1.15, 1.05, 1.15], [0, yawBase + 1.8, 0]), [.92, .98, .88]);
+          appendDecodedMesh(c, aaaMeshes.shrub_02, trs([variant % 2 ? -.32 : .35, .02, -.22], [.72, .58, .72], [0, yawBase + 3.4, 0]), [.86, .92, .82]);
+        }
+        return;
+      }
       const barkDark = '#3b2f27', barkMid = '#4c3d33';
       const needleDeep = '#1f3623', needleMid = '#2b472d', needleSun = '#3b5c36';
       const lean = variant === 0 ? -.38 : variant === 1 ? .48 : -.22;
-      // Gnarled wind-swept multi-segment coastal black pine trunk
       bar(c, [0, 0, 0], [lean * .35, 1.45, .08], .24, barkDark, .04);
       bar(c, [lean * .35, 1.40, .08], [lean * .85, 2.85, -.06], .18, barkMid, .04);
-      bar(c, [lean * .85, 2.80, -.06], [lean * 1.15, 4.25, .04], .125, barkMid, .04);
-      const limbs = variant % 2 === 0
-        ? [
-            [[lean * .55, 2.15, 0], [-1.45, 3.05, .42], 1.55, .64, 1.38],
-            [[lean * .72, 2.55, -.04], [1.35, 3.35, -.38], 1.48, .62, 1.32],
-            [[lean * .95, 3.25, .02], [-.75, 4.05, -.85], 1.42, .58, 1.28],
-            [[lean * 1.05, 3.55, .02], [.88, 4.22, .78], 1.35, .56, 1.24],
-            [[lean * 1.15, 4.20, .04], [lean * 1.10, 4.82, .02], 1.72, .68, 1.54],
-          ]
-        : [
-            [[lean * .48, 2.05, .05], [1.52, 2.95, .36], 1.58, .62, 1.40],
-            [[lean * .68, 2.48, -.05], [-1.32, 3.28, -.44], 1.45, .60, 1.30],
-            [[lean * .92, 3.18, 0], [.72, 3.98, -.88], 1.38, .58, 1.25],
-            [[lean * 1.02, 3.52, .04], [-.84, 4.18, .82], 1.34, .55, 1.22],
-            [[lean * 1.15, 4.18, .04], [lean * 1.18, 4.78, -.02], 1.68, .66, 1.50],
-          ];
-      for (let i = 0; i < limbs.length; i++) {
-        const [p0, p1, rx, ry, rz] = limbs[i];
-        bar(c, p0, p1, .085 - i * .008, barkMid, .03);
-        addPinePad(c, [p1[0], p1[1] + .12, p1[2]], rx, ry, rz, i * 1.15 + variant, i % 2 ? needleDeep : needleMid, needleSun);
-      }
+      addPinePad(c, [lean * .95, 3.65, 0], 1.65, .75, 1.48, variant, needleMid, needleSun);
     }
 
     function buildRidgeCypressPine(c) {
-      bar(c, [0, 0, 0], [.05, 2.4, 0], .19, '#3e3129', .03);
-      bar(c, [.05, 2.35, 0], [.08, 4.9, 0], .11, '#4b3c32', .03);
-      for (let tier = 0; tier < 5; tier++) {
-        const y = 1.65 + tier * .78;
-        const rad = 1.85 - tier * .26;
-        addPinePad(c, [.05 + (tier % 2 ? .08 : -.06), y, 0], rad, .68 - tier * .05, rad * .92, tier * .95, tier < 2 ? '#1d3322' : '#28452b', '#385934');
+      if (aaaMeshes?.pine_tree_cc0) {
+        appendDecodedMesh(c, aaaMeshes.pine_tree_cc0, trs([0, -.06, 0], [1.14, 1.42, 1.14], [0, .85, .03]), [.94, 1.00, .92]);
+        appendDecodedMesh(c, aaaMeshes.pine_tree_cc0, trs([.24, .35, -.18], [.86, 1.08, .86], [0, 3.35, -.05]), [.88, .95, .86]);
+        return;
       }
+      bar(c, [0, 0, 0], [.05, 2.4, 0], .19, '#3e3129', .03);
+      addPinePad(c, [.05, 3.2, 0], 1.6, .9, 1.5, .5, '#28452b', '#385934');
     }
 
     function buildCoastalShrub(c) {
-      addOrganicFoliageVolume(c, [0, .34, 0], .72, .38, .66, .2, '#1b2d1b', '#2f4928', '#486638');
-      addOrganicFoliageVolume(c, [-.36, .26, .22], .48, .28, .44, 1.4, '#182819', '#2b4425', '#425e33');
-      addOrganicFoliageVolume(c, [.38, .25, -.18], .52, .30, .46, 2.7, '#182819', '#324d2b', '#4d6b3c');
+      if (aaaMeshes?.shrub_02 && aaaMeshes?.shrub_03) {
+        appendDecodedMesh(c, aaaMeshes.shrub_02, trs([0, -.02, 0], [1.15, 1.05, 1.15], [0, .4, 0]));
+        appendDecodedMesh(c, aaaMeshes.shrub_03, trs([.42, -.02, .22], [1.25, 1.05, 1.25], [0, 2.1, 0]));
+      } else if (aaaMeshes?.shrub_03) {
+        appendDecodedMesh(c, aaaMeshes.shrub_03, trs([0, 0, 0], [1.45, 1.15, 1.45]));
+      } else {
+        addOrganicFoliageVolume(c, [0, .34, 0], .72, .38, .66, .2, '#1b2d1b', '#2f4928', '#486638');
+      }
     }
 
     function buildCoastalPlanter(c) {
@@ -449,47 +455,54 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     }
 
     function buildModernVilla(c, index = 0) {
-      const plaster = ['#dcd7ce', '#cfc9be', '#e2ddd4', '#c8c3b8'][index % 4];
-      const cedar = ['#6b4c35', '#5a4230', '#78563c', '#4e3b2d'][index % 4];
-      const slate = '#2f3844', glass = '#1a2836';
-      box(c, [0, .16, 0], [6.5, .32, 5.2], '#8c8982', .02);
-      box(c, [0, 2.75, 0], [6.0, 5.2, 4.8], plaster, .05);
-      // Overhanging dark architectural eaves & pitched slate roof
-      roof(c, 6.8, 5.9, 5.32, slate);
-      // Horizontal cedar balcony & louver band
-      box(c, [0, 2.72, 2.48], [6.16, .34, .28], cedar, .03);
+      const plaster = ['#a69f95', '#9a9389', '#afa89e', '#928c82'][index % 4];
+      const stoneBase = '#68645d';
+      const cedar = ['#5a3f2b', '#4d3727', '#664832', '#453326'][index % 4];
+      const slate = '#232b35', glass = '#0d1824';
+      box(c, [0, .22, 0], [6.7, .44, 5.4], stoneBase, .03);
+      box(c, [0, 1.45, 0], [6.1, 2.45, 4.9], '#827c73', .04);
+      box(c, [-.15, 3.95, -.12], [5.8, 2.65, 4.6], plaster, .05);
+      // Cantilevered architectural dark zinc eaves & pitched slate roof
+      box(c, [-.15, 5.32, -.12], [6.7, .20, 5.5], slate, .03);
+      roof(c, 6.8, 5.6, 5.40, slate);
+      // Cantilevered cedar balcony deck, glass balustrade & sun-breaker louvers
+      box(c, [0, 2.68, 2.62], [6.28, .22, .86], cedar, .03);
+      box(c, [0, 3.12, 2.98], [6.12, .68, .05], glass, .01, [0, 0, 0], .88);
+      for (let lv = -2.6; lv <= 2.6; lv += .65) {
+        bar(c, [lv, 2.75, 2.96], [lv, 5.24, 2.96], .032, cedar, .12);
+      }
       for (const side of [-1, 1]) {
         for (const x of [-1.9, 0, 1.9]) {
-          for (const y of [1.45, 3.92]) {
-            box(c, [x, y, side * 2.42], [1.24, 1.36, .06], '#3a434e', .02);
-            box(c, [x, y, side * 2.455], [1.08, 1.20, .03], glass, .01, [0, 0, 0], .78);
+          for (const y of [1.42, 3.92]) {
+            box(c, [x, y, side * 2.44], [1.46, 1.52, .12], '#2c3540', .02);
+            box(c, [x, y, side * 2.49], [1.28, 1.34, .04], glass, .01, [0, 0, 0], .88);
           }
         }
       }
-      box(c, [0, 1.08, 2.48], [1.06, 2.10, .10], cedar, .02);
+      box(c, [0, 1.08, 2.50], [1.12, 2.10, .12], cedar, .02);
       for (const side of [-1, 1]) {
-        box(c, [side * 2.62, .38, 2.86], [.68, .72, .68], '#7d7a73', .03);
-        for (let b = 0; b < 5; b++) {
-          const a = b * TAU / 5;
-          cone(c, [side * 2.62 + Math.cos(a) * .12, .94, 2.86 + Math.sin(a) * .12], [.22, .48, .20], b % 2 ? '#334d2b' : '#466336', [Math.sin(a) * .2, a, -Math.cos(a) * .2], false);
+        box(c, [side * 2.68, .36, 2.86], [.74, .68, .74], stoneBase, .03);
+        if (aaaMeshes?.shrub_03) {
+          appendDecodedMesh(c, aaaMeshes.shrub_03, trs([side * 2.68, .68, 2.86], [.95, .88, .95], [0, side * .9, 0]));
         }
       }
     }
 
     function buildSeasideCafe(c, index = 0) {
-      const awning = ['#9e3b2e', '#2d5368', '#526145'][index % 3];
-      box(c, [0, .14, 0], [7.3, .28, 5.1], '#88857e', .02);
-      box(c, [0, 2.08, 0], [7.0, 3.95, 4.8], '#d8d2c7', .05);
-      roof(c, 7.75, 5.85, 4.05, '#323c48');
+      const awning = ['#7d2f25', '#234254', '#3e4d35'][index % 3];
+      box(c, [0, .18, 0], [7.5, .36, 5.3], '#68645d', .03);
+      box(c, [0, 2.08, 0], [7.0, 3.85, 4.8], '#a29b90', .05);
+      box(c, [0, 3.98, .15], [7.8, .22, 5.6], '#242d38', .03);
+      roof(c, 7.85, 5.75, 4.08, '#26303c');
       for (const x of [-2.05, 0, 2.05]) {
-        box(c, [x, 1.42, 2.44], [1.82, 2.18, .06], '#3c454f', .02);
-        box(c, [x, 1.45, 2.48], [1.58, 1.94, .03], '#1b2a38', .01, [0, 0, 0], .80);
+        box(c, [x, 1.42, 2.44], [1.86, 2.22, .12], '#2b343e', .02);
+        box(c, [x, 1.45, 2.50], [1.62, 1.98, .04], '#0e1b28', .01, [0, 0, 0], .88);
       }
-      box(c, [0, 2.98, 2.66], [7.35, .44, .56], '#4a382b', .03);
+      box(c, [0, 2.98, 2.66], [7.35, .38, .56], '#453427', .03);
       for (let j = 0; j < 12; j++) {
-        box(c, [-3.35 + j * .61, 2.64, 2.98], [.59, .18, 1.12], j % 2 ? '#eae3d5' : awning, .02, [.14, 0, 0]);
+        box(c, [-3.35 + j * .61, 2.64, 2.98], [.59, .14, 1.14], j % 2 ? '#c4bdb0' : awning, .02, [.14, 0, 0]);
       }
-      for (const side of [-1, 1]) bar(c, [side * 3.3, 0, 3.35], [side * 3.3, 2.58, 3.35], .05, '#3b434d');
+      for (const side of [-1, 1]) bar(c, [side * 3.3, 0, 3.35], [side * 3.3, 2.58, 3.35], .045, '#2f3741');
     }
 
     function buildCoastalPalm(c) {
@@ -498,14 +511,18 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       for (let s = 0; s < 4; s++) {
         bar(c, pts[s], pts[s + 1], .23 - s * .026, trunkCols[s], .04);
       }
-      cone(c, [.52, 5.14, 0], [.44, .46, .44], '#4b3b2c', [0, .3, 0], false);
-      const frondCols = ['#2f5a33', '#3d6e3d', '#4c7c44'];
-      for (let i = 0; i < 10; i++) {
-        const a = i * TAU / 10 + (i % 2) * .12, ca = Math.cos(a), sa = Math.sin(a);
+      c.add(cylinder(12), trs([.52, 5.10, 0], [.32, .40, .32]), '#4b3b2c', .05);
+      if (aaaMeshes?.pine_cluster) {
+        appendDecodedMesh(c, aaaMeshes.pine_cluster, trs([.52, 5.18, 0], [.92, .52, .92], [0, .4, 0]), [.96, 1.08, .86]);
+      }
+      const frondCols = ['#2a542e', '#3a6b3a', '#4d7e44'];
+      for (let i = 0; i < 14; i++) {
+        const a = i * TAU / 14 + (i % 2) * .09, ca = Math.cos(a), sa = Math.sin(a);
+        const tierLift = (i % 2) * .22;
         const col = frondCols[i % 3];
-        box(c, [.52 + ca * .86, 5.26, sa * .86], [1.72, .065, .44], col, .02, [0, a, -.12]);
-        box(c, [.52 + ca * 2.02, 4.94, sa * 2.02], [1.38, .052, .34], col, .015, [0, a, -.46]);
-        cone(c, [.52 + ca * 2.72, 4.58, sa * 2.72], [.72, .12, .22], '#355f36', [sa * .55, a + PI / 2, -ca * .55], false);
+        box(c, [.52 + ca * .92, 5.28 + tierLift, sa * .92], [1.88, .072, .54], col, .02, [0, a, -.10 + tierLift * .3]);
+        box(c, [.52 + ca * 2.15, 4.96 + tierLift * .6, sa * 2.15], [1.54, .058, .44], col, .015, [0, a, -.44]);
+        box(c, [.52 + ca * 2.94, 4.52 + tierLift * .3, sa * 2.94], [.92, .045, .26], '#355f36', .01, [0, a, -.72]);
       }
     }
 
@@ -538,7 +555,7 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       const cols = [['#b83a2c', '#e8e3d9'], ['#264b63', '#e8e3d9'], ['#2a3340', '#d6a446'], ['#3c5a46', '#e8e3d9']][kind % 4];
       box(c, [0, .16, 0], [.58, .32, .58], '#848079', .02);
       bar(c, [0, .22, 0], [0, 5.16, 0], .052, '#9aa5b2', .52);
-      cone(c, [0, 5.25, 0], [.14, .18, .14], '#aeb8c4', [0, 0, 0], false);
+      box(c, [0, 5.20, 0], [.14, .06, .14], '#aeb8c4', .02);
       box(c, [.90, 4.70, 0], [1.82, .78, .045], cols[0], .015, [0, 0, -.08]);
       box(c, [1.34, 4.70, .028], [.88, .32, .03], cols[1], .01, [0, 0, -.08]);
       box(c, [-.78, 4.72, 0], [1.48, .66, .045], cols[1], .015, [0, 0, .10]);
@@ -616,12 +633,12 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       return m;
     }
 
-    registerMesh('cherry0', c => buildCoastalBlackPine(c, 0), 'prop', {roughness: .84});
-    registerMesh('cherry1', c => buildCoastalBlackPine(c, 1), 'prop', {roughness: .84});
-    registerMesh('cherry2', c => buildCoastalBlackPine(c, 2), 'prop', {roughness: .84});
-    registerMesh('pine', c => buildRidgeCypressPine(c), 'prop', {roughness: .84});
-    registerMesh('palm', c => buildCoastalPalm(c), 'prop', {roughness: .82});
-    registerMesh('coast-shrub', c => buildCoastalShrub(c), 'prop', {smallDecor: true, roughness: .86});
+    registerMesh('cherry0', c => buildCoastalBlackPine(c, 0), 'prop', {pbrRole: 'foliage', uvScale: [.42, .42], roughness: .78});
+    registerMesh('cherry1', c => buildCoastalBlackPine(c, 1), 'prop', {pbrRole: 'foliage', uvScale: [.42, .42], roughness: .78});
+    registerMesh('cherry2', c => buildCoastalBlackPine(c, 2), 'prop', {pbrRole: 'foliage', uvScale: [.42, .42], roughness: .78});
+    registerMesh('pine', c => buildRidgeCypressPine(c), 'prop', {pbrRole: 'foliage', uvScale: [.42, .42], roughness: .78});
+    registerMesh('palm', c => buildCoastalPalm(c), 'prop', {pbrRole: 'foliage', uvScale: [.38, .38], roughness: .78});
+    registerMesh('coast-shrub', c => buildCoastalShrub(c), 'prop', {smallDecor: true, pbrRole: 'foliage', uvScale: [.55, .55], roughness: .80});
     registerMesh('coast-planter', c => buildCoastalPlanter(c), 'prop', {smallDecor: true, pbrRole: 'concrete', uvScale: [.35, .35], roughness: .82});
     registerMesh('vending', c => buildRoadsideKiosk(c), 'prop', {pbrRole: 'concrete', uvScale: [.32, .32], roughness: .68});
     registerMesh('coast-arcade', c => buildCoastColonnade(c), 'prop', {pbrRole: 'concrete', uvScale: [.22, .22], roughness: .76});
@@ -661,32 +678,34 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     // Override ALL harbor town shopfront blocks, roofs, awnings, signs & street lamps (eliminates candy coral/cyan/yellow blocks!)
     function buildHarborCommercialBlock(c, styleIdx = 0, floors = 1) {
       const w = 13.2, d = 6.5, h = floors > 1 ? 9.0 : 5.9;
-      const facade = ['#d8d3c9', '#cbc5ba', '#dfd9cf'][styleIdx % 3];
-      const timber = ['#5c4330', '#4b3829', '#684c37'][styleIdx % 3];
-      const mullion = '#2a333e', glass = '#142230', roofSlate = '#262f3a';
-      box(c, [0, .24, 0], [w + .32, .48, d + .22], '#85827b', .04);
+      const facade = ['#aca59a', '#9f988d', '#b4ada2'][styleIdx % 3];
+      const timber = ['#543c2a', '#463325', '#5e4431'][styleIdx % 3];
+      const mullion = '#242c36', glass = '#0c1723', roofSlate = '#222b36';
+      box(c, [0, .24, 0], [w + .32, .48, d + .22], '#66635c', .04);
+      box(c, [0, 1.55, 0], [w + .08, 2.65, d + .06], '#878178', .05);
       box(c, [0, h / 2, 0], [w, h, d], facade, .06);
       for (const x of [-w / 2 + .32, 0, w / 2 - .32]) {
-        box(c, [x, h / 2, d / 2 + .03], [.38, h - .24, .16], '#9c978e', .03);
+        box(c, [x, h / 2, d / 2 + .04], [.36, h - .24, .18], '#746f67', .03);
       }
-      box(c, [0, 3.12, d / 2 + .06], [w + .12, .28, .24], timber, .03);
-      box(c, [0, h - .22, d / 2 + .05], [w + .16, .28, .22], mullion, .03);
+      box(c, [0, 3.12, d / 2 + .14], [w + .22, .24, .42], timber, .03);
+      box(c, [0, h - .18, d / 2 + .12], [w + .36, .24, .38], mullion, .03);
       const z = d / 2 + .08;
       const addGlazing = (x, y, ww, hh) => {
-        box(c, [x, y, z], [ww + .22, hh + .22, .12], mullion, .02);
-        box(c, [x, y, z + .05], [ww, hh, .04], glass, .01, [0, 0, 0], .86);
-        box(c, [x, y, z + .075], [.04, hh, .02], mullion, .005);
+        box(c, [x, y, z], [ww + .22, hh + .22, .14], mullion, .02);
+        box(c, [x, y, z + .06], [ww, hh, .04], glass, .01, [0, 0, 0], .88);
+        box(c, [x, y, z + .085], [.04, hh, .02], mullion, .005);
       };
       addGlazing(0, 1.48, 1.85, 2.55);
       addGlazing(-3.85, 1.68, 2.45, 2.20);
       addGlazing(3.85, 1.68, 2.45, 2.20);
       if (floors > 1) {
         for (const x of [-3.85, 0, 3.85]) addGlazing(x, 5.35, 2.45, 1.85);
-        box(c, [0, 4.18, z + .14], [w - .8, .12, .42], '#37414d', .02);
+        box(c, [0, 4.18, z + .24], [w - .6, .14, .68], timber, .02);
+        box(c, [0, 4.56, z + .54], [w - .7, .58, .05], glass, .01, [0, 0, 0], .88);
       }
       roof(c, w + 1.0, d + 1.05, h, roofSlate);
-      box(c, [-2.8, h + 1.32, -.8], [1.1, .78, 1.1], '#6d747c', .03);
-      box(c, [2.6, h + 1.38, -1.0], [1.4, .68, 1.5], '#7c828a', .03);
+      box(c, [-2.8, h + 1.32, -.8], [1.1, .78, 1.1], '#5c636b', .03);
+      box(c, [2.6, h + 1.38, -1.0], [1.4, .68, 1.5], '#686e76', .03);
     }
 
     const shopVariants = [['cream-1', 0, 1], ['cream-2', 0, 2], ['coral-1', 1, 1], ['coral-2', 1, 2], ['teal-1', 2, 1], ['teal-2', 2, 2]];
@@ -754,32 +773,21 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
       };
     }
 
-    // Tag coastal basalt boulders: neutralize mossy green secondary sub-meshes & weld smooth rock normals
-    for (const rk of ['coast-rock-a', 'coast-rock-b']) {
-      const m = scenicProp(rk);
-      const d = m.sourceData;
-      const nAcc = new Map();
-      const vKey = i => `${Math.round(d[i] * 200)},${Math.round(d[i + 1] * 200)},${Math.round(d[i + 2] * 200)}`;
-      for (let i = 0; i < d.length; i += 10) {
-        const k = vKey(i);
-        const cur = nAcc.get(k) || [0, 0, 0];
-        cur[0] += d[i + 3]; cur[1] += d[i + 4]; cur[2] += d[i + 5];
-        nAcc.set(k, cur);
-        const lum = .299 * d[i + 6] + .587 * d[i + 7] + .114 * d[i + 8];
-        const base = Math.min(.96, Math.max(.52, lum * 1.32 + .14));
-        d[i + 6] = base * 1.02;
-        d[i + 7] = base * .99;
-        d[i + 8] = base * .95;
+    // Replace low-poly Kenney coastal boulders with Poly Haven CC0 photogrammetry coastal cliffs (`rock_09` + `rock_face_01`)
+    if (aaaMeshes?.rock_09 && aaaMeshes?.rock_face_01) {
+      registerMesh('coast-rock-a', c => {
+        appendDecodedMesh(c, aaaMeshes.rock_09, trs([0, -.04, 0], [2.65, 1.58, 2.15], [0, .35, 0]), [1.18, 1.15, 1.10]);
+        appendDecodedMesh(c, aaaMeshes.rock_face_01, trs([1.18, -.06, .42], [1.45, 1.18, 1.24], [0, 1.25, 0]), [1.05, 1.03, .99]);
+      }, 'prop', {pbrRole: 'rock', uvScale: [.24, .24], roughness: .74});
+      registerMesh('coast-rock-b', c => {
+        appendDecodedMesh(c, aaaMeshes.rock_face_01, trs([0, -.04, 0], [1.72, 2.42, 1.60], [0, -.35, 0]), [1.15, 1.12, 1.08]);
+        appendDecodedMesh(c, aaaMeshes.rock_09, trs([.98, -.06, .35], [1.22, 1.26, 1.12], [0, .85, 0]), [1.02, 1.00, .96]);
+      }, 'prop', {pbrRole: 'rock', uvScale: [.24, .24], roughness: .74});
+    } else {
+      for (const rk of ['coast-rock-a', 'coast-rock-b']) {
+        const m = scenicProp(rk);
+        m.pbrRole = 'rock'; m.uvScale = [.26, .26]; m.roughness = .74; m.dispose?.();
       }
-      for (let i = 0; i < d.length; i += 10) {
-        const av = nAcc.get(vKey(i));
-        const l = Math.hypot(av[0], av[1], av[2]) || 1;
-        d[i + 3] = av[0] / l; d[i + 4] = av[1] / l; d[i + 5] = av[2] / l;
-      }
-      m.pbrRole = 'rock';
-      m.uvScale = [.26, .26];
-      m.roughness = .74;
-      m.dispose?.();
     }
 
     // Subtle golden sea-mist mote instead of bright pink sakura confetti, keeping `role='petal'` tier shedding contract
@@ -794,59 +802,66 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     }
   })();
 
-  // 3. 4-Chord Aluminum Box-Truss Motorsport Timing Gantry (replaces purple pipe + floating balls at s = 0)
+  // 3. Slender Open 4-Chord Tubular Aluminum Space-Frame Motorsport Timing Gantry (crisp see-through Warren bays!)
   let gantryMeshCache = null;
   function getTimingGantryMesh() {
     if (gantryMeshCache) return gantryMeshCache;
     const c = new Collector();
-    const alum = '#cdd6e0', darkSteel = '#222a34', bannerBg = '#121720', accent = '#c93526', ledGold = '#ffe094';
+    const alum = '#eef4fb', webAlum = '#cdd7e3', darkSteel = '#1d2530', bannerBg = '#111720', accent = '#d43828', ledGold = '#ffe49c';
     for (const side of [-1, 1]) {
-      const x = side * 8.05;
-      // Heavy chamfered concrete crash plinth
-      box(c, [x, .36, 0], [1.06, .72, 1.48], '#8a877f', .04);
-      box(c, [x, .76, 0], [.88, .12, 1.28], '#2a323d', .02);
-      // 4-chord square space-frame tower (dx = ±0.26, dz = ±0.38) + 3D Warren diagonal bracing
+      const x = side * 8.10;
+      box(c, [x, .24, 0], [.92, .48, 1.24], '#8e8a82', .03);
+      box(c, [x, .52, 0], [.78, .08, 1.08], darkSteel, .02);
+      // Slender 4-chord tubular space-frame tower (dx = +-0.26, dz = +-0.38) with open see-through Warren diagonals
       for (const dx of [-.26, .26]) for (const dz of [-.38, .38]) {
-        bar(c, [x + dx, .80, dz], [x + dx, 5.75, dz], .058, alum, .78);
+        bar(c, [x + dx, .54, dz], [x + dx, 5.88, dz], .038, alum, .92);
       }
-      for (let h = .85; h < 5.25; h += .74) {
+      for (let h = .62, stepIdx = 0; h < 5.05; h += 1.08, stepIdx++) {
+        const z0 = stepIdx % 2 ? -.38 : .38, z1 = -z0;
+        const x0 = stepIdx % 2 ? -.26 : .26, x1 = -x0;
         for (const dx of [-.26, .26]) {
-          bar(c, [x + dx, h, -.38], [x + dx, h, .38], .034, alum, .72);
-          bar(c, [x + dx, h, -.38], [x + dx, h + .74, .38], .028, darkSteel, .52);
+          bar(c, [x + dx, h, -.38], [x + dx, h, .38], .022, webAlum, .85);
+          bar(c, [x + dx, h, z0], [x + dx, h + 1.08, z1], .020, webAlum, .82);
         }
         for (const dz of [-.38, .38]) {
-          bar(c, [x - .26, h, dz], [x + .26, h, dz], .034, alum, .72);
-          bar(c, [x - .26, h, dz], [x + .26, h + .74, dz], .028, darkSteel, .52);
+          bar(c, [x - .26, h, dz], [x + .26, h, dz], .022, webAlum, .85);
+          bar(c, [x + x0, h, dz], [x + x1, h + 1.08, dz], .020, webAlum, .82);
         }
       }
     }
-    // 4-chord overhead box-truss span across 16.6m track width
-    for (const y of [4.86, 5.68]) for (const z of [-.42, .42]) {
-      bar(c, [-8.35, y, z], [8.35, y, z], .056, alum, .80);
+    // Open 16.7m 4-chord overhead tubular space-frame span (y = 5.08 & 5.86, z = +-0.40 — wide 1.65m bays keep sky crisp & open!)
+    for (const y of [5.08, 5.86]) for (const z of [-.40, .40]) {
+      bar(c, [-8.38, y, z], [8.38, y, z], .042, alum, .94);
     }
-    for (let x = -7.8; x <= 7.8; x += 1.2) {
-      for (const z of [-.42, .42]) {
-        bar(c, [x, 4.86, z], [x, 5.68, z], .034, alum, .72);
-        if (x + 1.2 <= 7.85) bar(c, [x, 4.86, z], [x + 1.2, 5.68, z], .028, darkSteel, .55);
-      }
-      for (const y of [4.86, 5.68]) {
-        bar(c, [x, y, -.42], [x, y, .42], .032, alum, .72);
+    const bays = [-8.25, -6.60, -4.95, -3.30, -1.65, 0, 1.65, 3.30, 4.95, 6.60, 8.25];
+    for (let bi = 0; bi < bays.length; bi++) {
+      const x = bays[bi];
+      for (const z of [-.40, .40]) bar(c, [x, 5.08, z], [x, 5.86, z], .024, webAlum, .86);
+      for (const y of [5.08, 5.86]) bar(c, [x, y, -.40], [x, y, .40], .022, webAlum, .86);
+      if (bi + 1 < bays.length) {
+        const xn = bays[bi + 1];
+        const y0 = bi % 2 ? 5.08 : 5.86, y1 = bi % 2 ? 5.86 : 5.08;
+        for (const z of [-.40, .40]) bar(c, [x, y0, z], [xn, y1, z], .022, webAlum, .84);
+        const z0 = bi % 2 ? -.40 : .40, z1 = -z0;
+        bar(c, [x, 5.86, z0], [xn, 5.86, z1], .019, webAlum, .80);
+        bar(c, [x, 5.08, z1], [xn, 5.08, z0], .019, webAlum, .80);
       }
     }
-    // Cantilevered carbon motorsport timing board + crimson top blade + 5 dual-lens start-light pods
-    box(c, [0, 5.26, .46], [12.4, .88, .18], bannerBg, .03, [0, 0, 0], .42);
-    box(c, [0, 5.26, -.46], [12.4, .88, .14], bannerBg, .03, [0, 0, 0], .42);
-    box(c, [0, 5.73, 0], [12.8, .09, 1.12], accent, .02, [0, 0, 0], .55);
-    for (const side of [-1, 1]) box(c, [side * 6.28, 5.26, 0], [.18, .92, 1.10], accent, .02, [0, 0, 0], .52);
+    // Sleek underslung FIA LED start-light timing pod (leaves 4-chord truss completely open on both left & right spans)
+    for (const sx of [-1.85, -.62, .62, 1.85]) {
+      for (const sz of [-.20, .20]) bar(c, [sx, 4.78, sz], [sx, 5.08, sz], .020, darkSteel, .65);
+    }
+    box(c, [0, 4.58, 0], [4.15, .36, .42], bannerBg, .020, [0, 0, 0], .48);
+    box(c, [0, 4.78, 0], [4.22, .045, .45], accent, .010, [0, 0, 0], .68);
     for (let j = -2; j <= 2; j++) {
-      box(c, [j * 2.15, 5.22, .57], [.82, .38, .06], '#1b2330', .015);
-      box(c, [j * 2.15 - .18, 5.22, .61], [.22, .16, .025], j === 0 ? '#4be39c' : '#ff3b30', .006, [0, 0, 0], .95);
-      box(c, [j * 2.15 + .18, 5.22, .61], [.22, .16, .025], ledGold, .006, [0, 0, 0], .95);
+      box(c, [j * .78, 4.57, .22], [.48, .22, .04], '#1a2230', .010);
+      box(c, [j * .78 - .10, 4.57, .248], [.13, .10, .018], j === 0 ? '#4be39c' : '#ff3b30', .004, [0, 0, 0], .96);
+      box(c, [j * .78 + .10, 4.57, .248], [.13, .10, .018], ledGold, .004, [0, 0, 0], .96);
     }
     gantryMeshCache = c.finish();
     gantryMeshCache.role = 'prop';
     gantryMeshCache.pbrRole = 'caralloy';
-    gantryMeshCache.roughness = .24;
+    gantryMeshCache.roughness = .14;
     return gantryMeshCache;
   }
 
@@ -883,15 +898,14 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     const turfCol = new Collector();
     const markCol = new Collector();
 
-    const asphaltWhite = color('#eef1f6');
-    const drainConcrete = color('#8b9098');
-    const kerbRed = color('#c43927'), kerbWhite = color('#eee9df');
-    const concWall = color('#aba79f');
-    const turfTint = color('#c6cbb4');
-    const noise = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+    const asphaltWhite = color('#e2e7f0');
+    const drainConcrete = color('#8c9098');
+    const kerbRed = color('#bd3626'), kerbWhite = color('#dcd6ca');
+    const concWall = color('#7b7971');
+    const turfTint = color('#687850');
     const wearAt = (s, l) => {
-      const lanePolish = Math.exp(-(((Math.abs(l) - 2.35) / 1.35) ** 2)) * .11;
-      return clamp(.96 - lanePolish + noise(s * .091, l * 1.37) * .022, .80, 1.03);
+      const lanePolish = Math.exp(-(((Math.abs(l) - 2.35) / 1.35) ** 2)) * .065;
+      return clamp(.97 - lanePolish, .86, 1.0);
     };
     const pt = (r, l, y) => L(add(add(r.p, mul(r.R, l)), [0, y, 0]));
     const signNodes = [];
@@ -1056,11 +1070,11 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
           const lum = .299 * r + .587 * g + .114 * b;
           if (sd[i + 4] > .45 && sd[i + 1] > 3.2) {
             // Roof planes -> weathered dark slate
-            sd[i + 6] = .22 + lum * .16; sd[i + 7] = .25 + lum * .17; sd[i + 8] = .30 + lum * .18;
+            sd[i + 6] = .14 + lum * .12; sd[i + 7] = .17 + lum * .13; sd[i + 8] = .22 + lum * .15;
           } else {
-            sd[i + 6] = Math.min(1, r * .22 + lum * .74 + .06);
-            sd[i + 7] = Math.min(1, g * .22 + lum * .72 + .05);
-            sd[i + 8] = Math.min(1, b * .22 + lum * .68 + .04);
+            sd[i + 6] = Math.min(.72, r * .18 + lum * .52 + .08);
+            sd[i + 7] = Math.min(.70, g * .18 + lum * .50 + .07);
+            sd[i + 8] = Math.min(.66, b * .18 + lum * .47 + .06);
           }
         }
         m.pbrRole = 'concrete';
@@ -1072,58 +1086,249 @@ if (typeof roadDriving !== 'undefined' && roadDriving && typeof coastIslandCandi
     };
     tagArch(deco);
     node.add(deco);
+
+    // Roadside Poly Haven CC0 photogrammetry basalt cliff escarpments & coastal pines (strictly outside WALL_LIMIT & town corridor)
+    const cliffKit = getRoadsideCliffMeshes();
+    if (cliffKit && raceMode === 'circuit' && activeTrackId === 'coast-reborn') {
+      const midS = start + 20;
+      const inHarborFront = midS >= 385 && midS <= 665;
+      if (sceneryClear(midS, -28)) {
+        const rc = road(midS);
+        const cliffMesh = cliffKit[k % 2];
+        const wScale = k % 2 === 0 ? 34 : 26, hScale = 9.5 + (k % 3) * 3.2, dScale = 15 + (k % 2) * 4;
+        const cn = new Node(cliffMesh, trs(L(atRoad(midS, -29.5 - (k % 2) * 3.5, -.85)), [wScale, hScale, dScale], [0, -rc.h + (k % 2) * .25, 0]));
+        cn.decorProp = true;
+        node.add(cn);
+      }
+      if (!inHarborFront && k % 2 === 1 && sceneryClear(midS, 31)) {
+        const rc = road(midS);
+        const cliffMesh = cliffKit[(k + 1) % 2];
+        const cn = new Node(cliffMesh, trs(L(atRoad(midS, 32.5, -1.35)), [28, 8.2 + (k % 3) * 2.4, 15], [0, -rc.h + PI - .18, 0]));
+        cn.decorProp = true;
+        node.add(cn);
+      }
+    }
+
     for (const prop of roadsideProps) node.add(prop.node);
     return {k, origin, node, entities, roadsideProps};
   };
 
-  // 5. Horizon-Spanning Pacific Ocean (`3800m × 3800m`) & PBR Coastal Headland Terrain
+  let roadsideCliffMeshes = null;
+  function getRoadsideCliffMeshes() {
+    if (roadsideCliffMeshes) return roadsideCliffMeshes;
+    const c0 = aaaMeshes?.coastal_cliff_01 || aaaMeshes?.rock_face_01;
+    const c1 = aaaMeshes?.rock_cliff_02 || aaaMeshes?.rock_09;
+    if (!c0 || !c1) return null;
+    const m0 = new Mesh(c0.sourceData, c0.sourceIndices);
+    const m1 = new Mesh(c1.sourceData, c1.sourceIndices);
+    for (const m of [m0, m1]) {
+      m.role = 'prop';
+      m.pbrRole = 'rock';
+      m.uvScale = [6.5, 6.5];
+      m.roughness = .74;
+    }
+    roadsideCliffMeshes = [m0, m1];
+    return roadsideCliffMeshes;
+  }
+
+  // 5. True 3D Displaced Aperiodic Pacific Ocean Mesh (`164 × 164` smooth bay-focused wave swells — ZERO polygonal white patchwork!)
   if (typeof floorMeshes !== 'undefined' && floorMeshes[0]) {
-    const seaMesh = new Collector().add(rounded(3800, .16, 3800, .04), I, '#123d56', .94).finish();
+    const N = 164, seaData = [], seaIdx = [];
+    const swells = [
+      [.062, .038, .046, .4],
+      [-.048, .074, .036, 1.7],
+      [.108, -.058, .024, 2.9],
+      [-.088, -.096, .018, 4.1],
+      [.158, .118, .012, 5.3],
+    ];
+    const mapCoord = t => {
+      const s = t * 2 - 1, a = Math.abs(s);
+      return Math.sign(s) * (420 * a + 2180 * a * a * a);
+    };
+    const islandCx = 117, islandCz = 3;
+    for (let iz = 0; iz <= N; iz++) {
+      const z = mapCoord(iz / N);
+      for (let ix = 0; ix <= N; ix++) {
+        const x = mapCoord(ix / N);
+        let h = 0, dhx = 0, dhz = 0;
+        for (let w = 0; w < swells.length; w++) {
+          const [kx, kz, amp, ph] = swells[w];
+          const th = kx * x + kz * z + ph;
+          h += amp * Math.sin(th);
+          const c = amp * Math.cos(th);
+          dhx += kx * c;
+          dhz += kz * c;
+        }
+        const distIsland = Math.hypot(x - islandCx, z - islandCz);
+        const atten = clamp(1.12 - distIsland / 1650, .15, 1.0);
+        // Strictly bounded vertical swell (+-0.11m around y=-0.90 -> world y in [-1.01, -0.79]), never piercing beach terrain!
+        const py = h * atten;
+        const nx = -dhx * atten * .55, nz = -dhz * atten * .55, ny = 1.0;
+        const nl = Math.hypot(nx, ny, nz);
+        const shallow = clamp(1 - (distIsland - 145) / 135, 0, 1);
+        const crest = clamp((py + .06) * 5.0, 0, 1);
+        const r = mix(.005, .016, shallow) + crest * .005;
+        const g = mix(.028, .086, shallow) + crest * .016;
+        const b = mix(.074, .142, shallow) + crest * .026;
+        seaData.push(x, py, z, nx / nl, ny / nl, nz / nl, r, g, b, .92);
+      }
+    }
+    const stride = N + 1;
+    for (let iz = 0; iz < N; iz++) {
+      for (let ix = 0; ix < N; ix++) {
+        const a = iz * stride + ix, b = a + 1, c = a + stride, d = c + 1;
+        seaIdx.push(a, c, b, b, c, d);
+      }
+    }
+    const seaMesh = new Mesh(new Float32Array(seaData), new Uint16Array(seaIdx));
     seaMesh.role = 'sea';
     seaMesh.pbrRole = 'sea';
-    seaMesh.uvScale = [.015, .015];
-    seaMesh.roughness = .075;
+    seaMesh.uvScale = [.064, .064];
+    seaMesh.roughness = .125;
     floorMeshes[0] = seaMesh;
+  }
+
+  let backdropRockMeshes = null;
+  function getBackdropRockMeshes() {
+    if (backdropRockMeshes) return backdropRockMeshes;
+    if (!aaaMeshes?.rock_09 || !aaaMeshes?.rock_face_01) return null;
+    const list = [
+      aaaMeshes.rock_09,
+      aaaMeshes.rock_face_01,
+      aaaMeshes.coastal_cliff_01 || aaaMeshes.rock_face_01,
+      aaaMeshes.rock_cliff_02 || aaaMeshes.rock_09,
+    ].map(src => {
+      const m = new Mesh(src.sourceData, src.sourceIndices);
+      m.role = 'terrain';
+      m.pbrRole = 'rock';
+      m.uvScale = [7.2, 7.2];
+      m.roughness = .74;
+      return m;
+    });
+    backdropRockMeshes = list;
+    return backdropRockMeshes;
+  }
+
+  // Separate distant sea stacks from the grass terrain mesh so they render as InstancedMesh batches with dedicated `rock` PBR maps!
+  let pendingBackdropSpecs = [];
+  if (typeof coastalBackdropIsland === 'function' && aaaMeshes?.rock_09 && aaaMeshes?.rock_face_01) {
+    coastalBackdropIsland = function coastalBackdropAAA(_c, center) {
+      pendingBackdropSpecs = [];
+      const near = [
+        [.06, 104, 21, 70, 1], [.32, 126, 26, 84, 0], [.58, 110, 20, 68, 1], [.84, 134, 28, 90, 0],
+        [1.54, 118, 23, 78, 1], [1.80, 138, 29, 92, 0], [2.06, 112, 21, 72, 1], [2.32, 130, 27, 86, 0], [2.58, 104, 20, 66, 1], [2.84, 124, 25, 82, 0],
+        [3.68, 116, 22, 78, 1], [3.94, 136, 28, 88, 0], [4.20, 108, 20, 68, 1], [4.46, 128, 26, 84, 0], [4.72, 102, 19, 64, 1],
+        [5.38, 122, 24, 80, 0], [5.64, 106, 20, 68, 1], [5.90, 130, 27, 86, 0],
+      ];
+      for (const [a, w, h, d, v] of near) {
+        if (Math.cos(a) < .5) pendingBackdropSpecs.push([v, center[0] + Math.cos(a) * 388, -1.85, center[2] + Math.sin(a) * 328, w, h, d, a + .55]);
+      }
+      const far = [
+        [.18, 126, 32, 94, 0], [.50, 140, 36, 102, 1], [.86, 120, 30, 88, 0], [1.32, 148, 38, 108, 1],
+        [1.90, 132, 33, 94, 0], [2.40, 142, 37, 102, 1], [2.96, 124, 31, 90, 0], [3.55, 150, 39, 110, 1],
+        [4.10, 134, 34, 96, 0], [4.62, 144, 37, 104, 1], [5.20, 126, 31, 92, 0], [5.78, 150, 40, 112, 1],
+      ];
+      for (const [a, w, h, d, v] of far) {
+        if (Math.cos(a) < .5) pendingBackdropSpecs.push([v, center[0] + Math.cos(a) * 404, -1.95, center[2] + Math.sin(a) * 372, w, h, d, a - .42]);
+      }
+      for (const [a, w, h, d] of [[.70, 72, 9, 52], [1.92, 80, 10, 58], [3.10, 76, 8, 54], [4.34, 84, 10, 60], [5.56, 78, 9, 56]]) {
+        if (Math.cos(a) < .5) pendingBackdropSpecs.push([0, center[0] + Math.cos(a) * 394, -2.25, center[2] + Math.sin(a) * 336, w, h, d, a + .2]);
+      }
+    };
   }
 
   const origBuildLandscape = buildLandscape;
   buildLandscape = function buildAAALandscape() {
+    pendingBackdropSpecs = [];
     const res = origBuildLandscape();
     if (landscapeNode?.mesh) {
+      const spaceModel = typeof coastalSpaceEnabled === 'function' && coastalSpaceEnabled() ? coastalSpaceModel() : null;
       const d = landscapeNode.mesh.sourceData;
-      const b = circuitBounds, cx = (b.minX + b.maxX) * .5, cz = (b.minZ + b.maxZ) * .5;
       for (let i = 0; i < d.length; i += 10) {
         const px = d[i], py = d[i + 1], pz = d[i + 2];
         const ny = d[i + 4];
-        const r = d[i + 6], g = d[i + 7], bl = d[i + 8];
-        const lum = .299 * r + .587 * g + .114 * bl;
-        const distCenter = Math.hypot(px - cx, pz - cz);
-        if (distCenter > 225) {
-          // Distant sea stacks & headlands -> dark volcanic basalt cliff slate (eliminates flat blue-green blocks)
-          d[i + 6] = .34 + lum * .28;
-          d[i + 7] = .35 + lum * .28;
-          d[i + 8] = .37 + lum * .29;
-        } else if (py < -.42) {
-          // Shoreline wet sand & shallow turquoise water bands -> preserve natural coastal sand/water transitions
-          d[i + 6] = Math.min(1, r * .68 + lum * .32);
-          d[i + 7] = Math.min(1, g * .68 + lum * .32);
-          d[i + 8] = Math.min(1, bl * .68 + lum * .32);
-        } else if (ny < .86) {
-          // Steep island cliff slopes -> weathered sandstone & basalt rock strata
-          d[i + 6] = .54 + lum * .26;
-          d[i + 7] = .52 + lum * .25;
-          d[i + 8] = .48 + lum * .24;
+        const macro = .5 + .28 * Math.sin(px * .043 + pz * .031) + .22 * Math.cos(pz * .057 - px * .029);
+        const dry = clamp(macro, 0, 1);
+        const roadDist = spaceModel ? spaceModel.nearest(px, pz).d : 99;
+        if (py < -.44 && roadDist > 36) {
+          // Natural damp coastal shingle/sand shoreline (never pure 1.0 linear white, and NEVER near road corridor!)
+          const wet = clamp((-.50 - py) * 2.4, 0, 1);
+          d[i + 6] = mix(.38, .22, wet);
+          d[i + 7] = mix(.33, .20, wet);
+          d[i + 8] = mix(.25, .17, wet);
+        } else if (ny < .90) {
+          // Steep sunlit coastal volcanic/basalt cliff slopes
+          const st = .38 + dry * .16;
+          d[i + 6] = st * 1.06;
+          d[i + 7] = st * .98;
+          d[i + 8] = st * .86;
         } else {
-          // Inland coastal meadows -> sun-bleached olive-fescue modulation over Nano Banana turf PBR map
-          d[i + 6] = Math.min(1, r * .30 + lum * .66 + .08);
-          d[i + 7] = Math.min(1, g * .32 + lum * .64 + .07);
-          d[i + 8] = Math.min(1, bl * .28 + lum * .54 + .04);
+          // Rich coastal fescue, olive meadow & sunlit warm grass ridges (zero blown-out white slabs!)
+          const ridge = clamp((py - 1.0) * .32, 0, 1);
+          d[i + 6] = mix(.30 + dry * .16, .56, ridge * .65);
+          d[i + 7] = mix(.38 + dry * .16, .54, ridge * .55);
+          d[i + 8] = mix(.20 + dry * .10, .33, ridge * .45);
         }
       }
+      // Remove legacy CanvasTexture foamMesh child (shoreExtra)
+      if (Array.isArray(landscapeNode.children)) {
+        landscapeNode.children = landscapeNode.children.filter(ch => ch?.mesh?.role !== 'foam' && !ch?.mesh?.foamTexture);
+      }
+      const srcIdx = landscapeNode.mesh.sourceIndices;
+      const keptIdx = [];
+      for (let t = 0; t + 2 < srcIdx.length; t += 3) {
+        const i0 = srcIdx[t] * 10, i1 = srcIdx[t + 1] * 10, i2 = srcIdx[t + 2] * 10;
+        const y0 = d[i0 + 1], y1 = d[i1 + 1], y2 = d[i2 + 1];
+        // Strip ALL flat coastalShoreLayers underwater ribbons & submerged shelf triangles (`y <= -0.50`) so seaMesh never z-fights!
+        const submergedRibbon = Math.max(y0, y1, y2) <= -.50;
+        if (!submergedRibbon) keptIdx.push(srcIdx[t], srcIdx[t + 1], srcIdx[t + 2]);
+      }
+      landscapeNode.mesh.sourceIndices = srcIdx instanceof Uint16Array ? new Uint16Array(keptIdx) : new Uint32Array(keptIdx);
+      landscapeNode.mesh.count = keptIdx.length;
       landscapeNode.mesh.pbrRole = 'terrain-detail';
-      landscapeNode.mesh.uvScale = [.095, .095];
-      landscapeNode.mesh.roughness = .88;
+      landscapeNode.mesh.uvScale = [.16, .16];
+      landscapeNode.mesh.roughness = .86;
       landscapeNode.mesh.dispose?.();
+
+      const rockMeshes = getBackdropRockMeshes();
+      if (rockMeshes) {
+        for (const [v, x, y, z, w, h, dep, turn] of pendingBackdropSpecs) {
+          const rn = new Node(rockMeshes[v % 2], trs([x, y, z], [w, h, dep], [0, turn, 0]));
+          rn.shadow = true;
+          landscapeNode.add(rn);
+        }
+        // Frame the coastal island shoreline, bay headlands & sea-stacks with Poly Haven CC0 photogrammetry coastal cliffs!
+        if (spaceModel && activeTrackId === 'coast-reborn') {
+          const baySeaStacks = [
+            // Dramatic rocky headland & sea-stacks framing the harbor bay (Shot 4 & Shot 3 vistas)
+            [2, 305, 52, 46, 14, 18, .12, -1.6],
+            [3, 342, 62, 34, 16, 22, .65, -1.8],
+            [1, 376, 68, 28, 19, 24, 1.15, -2.0],
+            [0, 412, 76, 22, 13, 20, 2.10, -2.1],
+            [2, 548, 66, 48, 15, 20, -.35, -1.7],
+            [3, 588, 74, 38, 18, 24, .45, -1.9],
+            [1, 632, 64, 32, 16, 22, 1.35, -1.8],
+            [2, 678, 54, 46, 14, 19, -.18, -1.6],
+            // Outer rocky coastline wrapping the island rim so zero flat green slab edge is exposed
+            [2, 195, 56, 54, 13, 20, .05, -1.7],
+            [3, 250, 54, 42, 15, 22, .40, -1.7],
+            [2, 745, 52, 52, 13, 20, -.12, -1.7],
+            [3, 820, 50, 44, 14, 20, .28, -1.7],
+            // Inland mountain ridge escarpments visible across the island interior in Shot 4
+            [2, 455, -58, 56, 15, 22, 3.10, -.6],
+            [3, 525, -62, 44, 17, 24, 2.75, -.6],
+            [2, 595, -56, 52, 14, 20, 3.35, -.6],
+          ];
+          for (const [mIdx, sPos, lat, w, h, dep, rotOff, yBase] of baySeaStacks) {
+            if (!sceneryClear(sPos, lat)) continue;
+            const rr = circuitRoad(sPos);
+            const wx = rr.p[0] + rr.R[0] * lat, wz = rr.p[2] + rr.R[2] * lat;
+            const cn = new Node(rockMeshes[mIdx % rockMeshes.length], trs([wx, yBase, wz], [w, h, dep], [0, -rr.h + rotOff, 0]));
+            cn.shadow = true;
+            landscapeNode.add(cn);
+          }
+        }
+      }
     }
     return res;
   };

@@ -1,15 +1,39 @@
-Creative Commons Legal Code — CC0 1.0 Universal (Public Domain Dedication)
+Asset Licensing & Verified Provenance (`assets/pbr-coast/`)
+===========================================================
 
-All procedural PBR material source recipes, derived Albedo / OpenGL Normal /
-Micro-Wet Roughness / Cavity Ambient Occlusion maps, Ocean Wave Normal maps,
-360-degree Equirectangular Golden-Hour Coastal Skybox panoramas, and 32-bit
-RGBE High-Dynamic-Range IBL environment maps in `assets/pbr-coast/` are
-original algorithmic works created for Star-Rush-Reborn and dedicated to the
-public domain under Creative Commons Zero v1.0 Universal (CC0 1.0).
+1. Nano Banana PBR Material Pack, Target Look, 360 Skybox & 32-bit Radiance `.hdr` IBL (`CC0-1.0`)
+--------------------------------------------------------------------------------------------------
+Files: `source/nb-*.webp`, `target-look.webp`, `golden-coast-sky.webp`, `golden-coast-env.hdr`,
+`water-normal.webp`, `{asphalt,concrete,rock,turf}-{albedo,normal,orm}.webp`, `recipe.json`,
+`manifest.json`, `derive_pbr.py`, `verify_pbr.py`.
 
-To the extent possible under law, the authors have waived all copyright and
-related or neighboring rights to these assets. You may copy, modify,
-distribute, and use the assets, even for commercial purposes, all without
-asking permission.
-
+License: Creative Commons Zero v1.0 Universal (`CC0-1.0` Public Domain Dedication).
 Full legal text: https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt
+
+All procedural PBR material source recipes, derived Albedo / OpenGL Normal / Micro-Wet Roughness /
+Cavity Ambient Occlusion maps, Ocean Wave Normal maps, 360-degree Equirectangular Golden-Hour
+Coastal Skybox panoramas, and 32-bit Radiance Adaptive RLE `.hdr` IBL environment maps are original
+algorithmic works created for Star-Rush-Reborn and dedicated to the public domain under CC0 1.0.
+
+2. Photogrammetry Coastal Cliffs, Sea-Stack Boulders, Conifers & Botanical Shrubs (`CC0-1.0`)
+---------------------------------------------------------------------------------------------
+Embedded in `aaa-meshes.bin` (`rock_09`, `rock_face_01`, `coastal_cliff_01`, `rock_cliff_02` from
+`namaqualand_cliff_01`, `pine_tree_cc0` from `pine_sapling_small`, `shrub_02`, `shrub_03`) via
+`prepare_aaa_meshes.py` and recorded with SHA-256 digests in `aaa-meshes-manifest.json`.
+Source: Poly Haven (`https://polyhaven.com/models`).
+License: Creative Commons Zero v1.0 Universal (`CC0-1.0`, `https://polyhaven.com/license`).
+
+3. GT Concept Supercar Exterior & Multi-Spoke Wheel/Brake Geometry (`CC-BY-4.0`)
+--------------------------------------------------------------------------------
+Embedded in `aaa-meshes.bin` (`car_paint`, `car_glass`, `car_carbon`, `car_wheel_l`, `car_tire_l`;
+with `car_wheel_r` and `car_tire_r` mirrored across the axle plane at runtime in `aaa-meshes-runtime.mjs`,
+and a sculpted cambered NACA airfoil swan-neck GT3 carbon rear wing added in `prepare_aaa_meshes.py`)
+and recorded with SHA-256 digests in `aaa-meshes-manifest.json`.
+Source: Khronos Group `glTF-Sample-Assets` — `Models/CarConcept`
+(`https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept`).
+Copyright & Attribution: Copyright (c) 2024 Darmstadt Graphics Group GmbH. Model and textures by
+Eric Chadwick. Licensed under Creative Commons Attribution 4.0 International (`CC-BY-4.0`,
+`https://creativecommons.org/licenses/by/4.0/legalcode`).
+Modifications: Decimated and quantized into `AAAM` v1 binary runtime buffers (`prepare_aaa_meshes.py`),
+re-oriented to `Star-Rush-Reborn` road vehicle axle coordinates, and stripped of trademarked logo
+nodes (`License Plate`, `InteriorSteeringEmblem`) so zero Khronos or 3D Commerce trademarks are included.

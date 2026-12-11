@@ -118,11 +118,13 @@ def audit() -> dict:
         if (meta["file"].endswith("-normal.webp") or meta["file"].endswith("-orm.webp") or meta["file"] == "water-normal.webp") and raw[12:16] != b"VP8L":
             issues.append(f"Linear data texture {meta['file']} must use lossless VP8L chunk")
 
+    norm_res = recipe.get("normalOrmResolution", [res_w, res_h])
+    norm_w, norm_h = int(norm_res[0]), int(norm_res[1])
     for mat in ("asphalt", "concrete", "rock", "turf"):
         im_a = np.asarray(Image.open(ROOT / f"{mat}-albedo.webp").convert("RGB"))
         im_n = np.asarray(Image.open(ROOT / f"{mat}-normal.webp").convert("RGB"))
         im_o = np.asarray(Image.open(ROOT / f"{mat}-orm.webp").convert("RGB"))
-        if not (im_a.shape == im_n.shape == im_o.shape == (res_h, res_w, 3)):
+        if im_a.shape != (res_h, res_w, 3) or im_n.shape != (norm_h, norm_w, 3) or im_o.shape != (norm_h, norm_w, 3):
             issues.append(f"{mat}: channel resolution mismatch {im_a.shape}/{im_n.shape}/{im_o.shape}")
             continue
 

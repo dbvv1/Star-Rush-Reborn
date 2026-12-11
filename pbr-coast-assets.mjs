@@ -101,3 +101,23 @@ export function loadPbrCoastAssets(directory = 'assets/pbr-coast') {
     hdrAssets,
   };
 }
+
+export function loadAaaMeshAssets(directory = 'assets/pbr-coast') {
+  const manifest = JSON.parse(readFileSync(join(directory, 'aaa-meshes-manifest.json'), 'utf8'));
+  if (!manifest || manifest.schema !== 'star-rush-aaa-meshes/v1' || !manifest.binary?.file) {
+    throw new Error('Invalid AAA mesh manifest');
+  }
+  const bytes = readFileSync(join(directory, manifest.binary.file));
+  if (
+    bytes.length !== manifest.binary.bytes ||
+    sha256(bytes) !== manifest.binary.sha256 ||
+    bytes.toString('ascii', 0, 4) !== 'AAAM'
+  ) {
+    throw new Error('AAA mesh binary fingerprint or header mismatch');
+  }
+  return {
+    base64: bytes.toString('base64'),
+    manifest,
+  };
+}
+
