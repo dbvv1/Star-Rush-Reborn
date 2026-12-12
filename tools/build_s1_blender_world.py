@@ -512,6 +512,39 @@ def build_architecture_glb():
     add_box_part(bm, (2.68, 0.0, 6.90), (0.54, 0.25, 0.042), 4)
     finalize_arch_object("Streetlight_Coastal", bm, mats, bevel_width=0.008)
 
+    # 9. Blender 4.5 3D Coastal Harbor Cruiser Boat (Boat_Harbor_A)
+    bm = bmesh.new()
+    # Sculpted multi-section tapered white fiberglass hull (draft extends to z=-0.55 so never floats)
+    add_box_part(bm, (0.0, -1.05, 0.15), (2.55, 4.70, 1.35), 0)
+    add_box_part(bm, (0.0, 1.65, 0.22), (2.05, 1.85, 1.32), 0)
+    add_box_part(bm, (0.0, 2.95, 0.30), (1.28, 1.35, 1.24), 0)
+    add_box_part(bm, (0.0, 3.85, 0.40), (0.56, 0.95, 1.10), 0)
+    # Dark waterline boot-top & rub-rail trim
+    add_box_part(bm, (0.0, -1.05, -0.05), (2.62, 4.76, 0.20), 5)
+    add_box_part(bm, (0.0, 1.65, 0.02), (2.12, 1.90, 0.20), 5)
+    add_box_part(bm, (0.0, -1.05, 0.78), (2.64, 4.76, 0.10), 5)
+    # Teak foredeck & aft cockpit sole
+    add_box_part(bm, (0.0, 1.85, 0.88), (1.88, 2.50, 0.10), 2)
+    add_box_part(bm, (0.0, -2.10, 0.72), (2.20, 2.25, 0.10), 2)
+    # Wheelhouse cabin + wrap-around dark glass + warm golden-hour cabin portholes
+    add_box_part(bm, (0.0, 0.10, 1.48), (1.92, 2.45, 1.12), 0)
+    add_box_part(bm, (0.0, 0.18, 1.66), (1.98, 2.20, 0.56), 5)
+    add_box_part(bm, (0.0, 0.10, 1.64), (2.00, 1.55, 0.32), 4)
+    # Overhanging hardtop roof & coral trim band
+    add_box_part(bm, (0.0, -0.15, 2.12), (2.10, 3.05, 0.14), 0)
+    add_box_part(bm, (0.0, -0.15, 2.18), (2.14, 3.08, 0.06), 7)
+    # Stainless radar arch, bow pulpit rail & masthead navigation light
+    for sx in (-0.82, 0.82):
+        add_cyl_part(bm, (sx, -0.45, 2.16), (sx * 0.72, -0.78, 3.08), 0.045, 8, 6)
+        add_cyl_part(bm, (sx * 0.78, 1.75, 0.90), (sx * 0.30, 3.95, 1.32), 0.025, 8, 6)
+    add_cyl_part(bm, (-0.60, -0.78, 3.08), (0.60, -0.78, 3.08), 0.045, 8, 6)
+    add_cyl_part(bm, (0.0, -0.78, 3.08), (0.0, -0.78, 3.95), 0.030, 8, 6)
+    add_box_part(bm, (0.0, -0.78, 4.02), (0.14, 0.14, 0.16), 4)
+    # Twin stern outboard motors
+    for sx in (-0.42, 0.42):
+        add_box_part(bm, (sx, -3.55, 0.65), (0.34, 0.48, 0.95), 5)
+    finalize_arch_object("Boat_Harbor_A", bm, mats, bevel_width=0.015)
+
     out_glb = os.path.join(OUT_DIR, "s1-architecture.glb")
     bpy.ops.export_scene.gltf(
         filepath=out_glb,
@@ -1000,6 +1033,53 @@ def build_peninsula_and_placements():
             break
         sl_idx += 1
 
+    # Moored 3D Coastal Harbor Cruisers in open bay water (strict deep-water & shore clearance)
+    boats = []
+    bt_idx = 0
+    for s_pos in range(40, int(total_len) - 30, 72):
+        r = sample_at_s(float(s_pos))
+        placed_here = False
+        for side in (-1.0, 1.0):
+            for base_lat in (68.0, 84.0, 102.0, 120.0):
+                lat = side * (base_lat + (bt_idx % 3) * 6.0)
+                wx = r["p"][0] + r["R"][0] * lat
+                wz = r["p"][2] + r["R"][2] * lat
+                if point_in_poly(wx, wz, poly_xz):
+                    continue
+                if not (X0 + 18.0 < wx < X1 - 18.0 and Z0 + 18.0 < wz < Z1 - 18.0):
+                    continue
+                _, rd, _ = nearest_road(wx, wz)
+                if rd < 54.0:
+                    continue
+                deep_water = True
+                for ox in (-5.5, 0.0, 5.5):
+                    for oz in (-5.5, 0.0, 5.5):
+                        if sample_ground_y(wx + ox, wz + oz) > SEA_Y - 1.45:
+                            deep_water = False
+                            break
+                    if not deep_water:
+                        break
+                if not deep_water:
+                    continue
+                if any((wx - bt["x"]) ** 2 + (wz - bt["z"]) ** 2 < 24.0 ** 2 for bt in boats):
+                    continue
+                yaw = math.atan2(r["T"][0], r["T"][2]) + ((bt_idx % 5) - 2) * 0.30
+                boats.append({
+                    "kind": "Boat_Harbor_A",
+                    "x": round(wx, 3),
+                    "y": round(SEA_Y - 0.08, 3),
+                    "z": round(wz, 3),
+                    "yaw": round(yaw, 4),
+                    "scale": round(0.94 + (bt_idx % 3) * 0.14, 3),
+                })
+                bt_idx += 1
+                placed_here = True
+                break
+            if placed_here or len(boats) >= 16:
+                break
+        if len(boats) >= 16:
+            break
+
     placements = {
         "seaLevelY": SEA_Y,
         "peninsulaBounds": {"x0": X0, "x1": X1, "z0": Z0, "z1": Z1},
@@ -1009,11 +1089,12 @@ def build_peninsula_and_placements():
         "pines": pines,
         "shrubs": shrubs,
         "streetlights": streetlights,
+        "boats": boats,
     }
     pl_path = os.path.join(OUT_DIR, "s1-placements.json")
     with open(pl_path, "w", encoding="utf-8") as f:
         json.dump(placements, f, indent=2)
-    print(f"Saved s1-placements.json: {len(buildings)} buildings, {len(signs)} 3D signs, {len(pines)} Blender 3D pines, {len(shrubs)} roadside shrubs, {len(streetlights)} coastal streetlights")
+    print(f"Saved s1-placements.json: {len(buildings)} buildings, {len(signs)} 3D signs, {len(pines)} Blender 3D pines, {len(shrubs)} roadside shrubs, {len(streetlights)} coastal streetlights, {len(boats)} harbor boats")
 
 
 if __name__ == "__main__":

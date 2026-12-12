@@ -410,6 +410,7 @@ diffuseColor.rgb=(cTurf*eT+cCliff*eC+cSand*eS+cStone*eV)/eSum;`
       ...(placements.pines || []),
       ...(placements.shrubs || []),
       ...(placements.streetlights || []),
+      ...(placements.boats || []),
     ];
     const byKind = new Map();
     for (const item of allItems) {
@@ -504,6 +505,57 @@ void main(){
 
     addAoPads(placements.buildings, 11.4, 9.8, 0.60, 0.09);
     addAoPads(placements.pines, 4.6, 4.6, 0.40, 0.07);
+
+    // Subtle warm golden-hour streetlight road-shoulder glow pools beneath Streetlight_Coastal luminaires
+    if (placements.streetlights?.length) {
+      const poolGeo = new THREE.PlaneGeometry(6.8, 6.8);
+      poolGeo.rotateX(-Math.PI / 2);
+      const poolMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+        vertexShader: `varying vec2 vUv;
+void main(){
+ vUv=uv;
+ vec4 wp=vec4(position,1.0);
+ #ifdef USE_INSTANCING
+ wp=instanceMatrix*wp;
+ #endif
+ gl_Position=projectionMatrix*viewMatrix*modelMatrix*wp;
+}`,
+        fragmentShader: `varying vec2 vUv;
+void main(){
+ vec2 d=(vUv-0.5)*2.0;
+ float r2=dot(d,d);
+ if(r2>=1.0)discard;
+ float falloff=pow(1.0-r2,2.2)*0.19;
+ gl_FragColor=vec4(vec3(1.0,0.68,0.32)*falloff,falloff);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+}`,
+      });
+      const poolInst = new THREE.InstancedMesh(poolGeo, poolMat, placements.streetlights.length);
+      poolInst.frustumCulled = false;
+      poolInst.renderOrder = 2;
+      for (let i = 0; i < placements.streetlights.length; i++) {
+        const sl = placements.streetlights[i];
+        const yaw = sl.yaw || 0;
+        const sc = sl.scale || 1;
+        const px = sl.x + Math.cos(yaw) * 2.68 * sc;
+        const pz = sl.z - Math.sin(yaw) * 2.68 * sc;
+        dummy.position.set(px, sl.y + 0.14, pz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(sc, 1, sc);
+        dummy.updateMatrix();
+        poolInst.setMatrixAt(i, dummy.matrix);
+      }
+      poolInst.instanceMatrix.needsUpdate = true;
+      worldRoot.add(poolInst);
+      ownedDisposables.push(poolGeo, poolMat, poolInst);
+    }
   }
 
   function prepareSupercarTemplate(gltf) {
