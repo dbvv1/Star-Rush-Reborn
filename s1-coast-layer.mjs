@@ -132,6 +132,42 @@ void main(){
   });
   ownedDisposables.push(carContactAoGeo, carContactAoMat);
 
+  // Shared forward twin-beam headlamp tarmac projection (+X nose) & rear ruby brake-light tarmac reflection (-X tail)
+  const carHeadlampPoolGeo = new THREE.PlaneGeometry(8.2, 3.6);
+  carHeadlampPoolGeo.rotateX(-Math.PI / 2);
+  carHeadlampPoolGeo.translate(5.55, 0.032, 0);
+  const carHeadlampPoolMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+    vertexShader: `varying vec2 vUv;
+void main(){
+ vUv=uv;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+}`,
+    fragmentShader: `varying vec2 vUv;
+void main(){
+ float fwd=vUv.x;
+ float lat=(vUv.y-0.5)*3.6;
+ float spread=0.34+fwd*0.86;
+ float bL=exp(-pow((lat+0.62)/spread,2.0));
+ float bR=exp(-pow((lat-0.62)/spread,2.0));
+ float beam=(bL+bR)*smoothstep(0.0,0.08,fwd)*pow(max(0.0,1.0-fwd),1.65)*0.18;
+ if(beam<0.004)discard;
+ gl_FragColor=vec4(vec3(1.0,0.92,0.78)*beam,beam);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+}`,
+  });
+
+  const carTaillampPoolGeo = new THREE.PlaneGeometry(3.2, 2.6);
+  carTaillampPoolGeo.rotateX(-Math.PI / 2);
+  carTaillampPoolGeo.translate(-2.75, 0.030, 0);
+  ownedDisposables.push(carHeadlampPoolGeo, carHeadlampPoolMat, carTaillampPoolGeo);
+
   const maxAniso = Math.min(16, renderer.capabilities?.getMaxAnisotropy?.() || 8);
 
   function loadTex(url, isSrgb, repeat = 1) {
@@ -647,7 +683,37 @@ void main(){
       const rotorMat = new THREE.MeshPhysicalMaterial({
         color: '#b8c3d0', emissive: new THREE.Color('#ff3c08'), emissiveIntensity: 0.0, roughness: 0.22, metalness: 0.88, clearcoat: 0.35, envMapIntensity: 2.3,
       });
-      ownedDisposables.push(paintMat, taillampMat, rotorMat);
+      const tailGlowMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+        uniforms: {uBrake: {value: 0.0}},
+        vertexShader: `varying vec2 vUv;
+void main(){
+ vUv=uv;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+}`,
+        fragmentShader: `varying vec2 vUv;
+uniform float uBrake;
+void main(){
+ float back=1.0-vUv.x;
+ float lat=(vUv.y-0.5)*2.6;
+ float spread=0.38+back*0.58;
+ float gL=exp(-pow((lat+0.64)/spread,2.0));
+ float gR=exp(-pow((lat-0.64)/spread,2.0));
+ float peak=mix(0.16,0.44,uBrake);
+ float glow=(gL+gR)*smoothstep(0.0,0.14,back)*pow(max(0.0,1.0-back),1.55)*peak;
+ if(glow<0.004)discard;
+ vec3 col=mix(vec3(0.95,0.09,0.14),vec3(1.0,0.14,0.18),uBrake);
+ gl_FragColor=vec4(col*glow,glow);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+}`,
+      });
+      ownedDisposables.push(paintMat, taillampMat, rotorMat, tailGlowMat);
 
       const bodyGroup = new THREE.Group();
       bodyGroup.matrixAutoUpdate = false;
@@ -665,6 +731,21 @@ void main(){
       aoDecal.renderOrder = 1;
       aoDecal.userData.isContactAo = true;
       bodyGroup.add(aoDecal);
+
+      // Forward twin-beam headlamp tarmac projection & rear ruby brake-light tarmac reflection
+      const headPool = new THREE.Mesh(carHeadlampPoolGeo, carHeadlampPoolMat);
+      headPool.castShadow = false;
+      headPool.receiveShadow = false;
+      headPool.renderOrder = 2;
+      headPool.userData.isContactAo = true;
+      bodyGroup.add(headPool);
+
+      const tailPool = new THREE.Mesh(carTaillampPoolGeo, tailGlowMat);
+      tailPool.castShadow = false;
+      tailPool.receiveShadow = false;
+      tailPool.renderOrder = 2;
+      tailPool.userData.isContactAo = true;
+      bodyGroup.add(tailPool);
 
       const wheelsL = [], wheelsR = [];
       for (let w = 0; w < 2; w++) {
@@ -692,7 +773,7 @@ void main(){
       }
 
       carsRoot.add(bodyGroup);
-      carPool.push({bodyGroup, paintMat, taillampMat, rotorMat, wheelsL, wheelsR, lastHex: '', lastBraking: false, lastRotorTint: ''});
+      carPool.push({bodyGroup, paintMat, taillampMat, rotorMat, tailGlowMat, wheelsL, wheelsR, lastHex: '', lastBraking: false, lastRotorTint: ''});
     }
     return carPool[slotIdx];
   }
@@ -787,6 +868,7 @@ void main(){
       if (slot.lastBraking !== braking) {
         slot.lastBraking = braking;
         slot.taillampMat.emissiveIntensity = braking ? 11.5 : 4.5;
+        slot.tailGlowMat.uniforms.uBrake.value = braking ? 1.0 : 0.0;
       }
 
       let rotorTint = '#c2cedb';
