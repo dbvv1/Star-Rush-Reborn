@@ -286,6 +286,7 @@ def build_supercar():
             for loop in f.loops:
                 co = loop.vert.co
                 loop[uv_l].uv = (co.x * 0.5, co.y * 0.5 + co.z * 0.5)
+        bmesh.ops.triangulate(bm, faces=bm.faces)
         me = bpy.data.meshes.new(name + "_Mesh")
         bm.to_mesh(me)
         bm.free()
@@ -309,6 +310,7 @@ def build_supercar():
         export_apply=True,
         export_texcoords=True,
         export_normals=True,
+        export_tangents=True,
         export_materials="EXPORT",
     )
 
@@ -326,6 +328,7 @@ def build_supercar():
         mins = [1e9, 1e9, 1e9]
         maxs = [-1e9, -1e9, -1e9]
         for pr in gj["meshes"][mi]["primitives"]:
+            assert "TANGENT" in pr["attributes"], f"Missing MikkTSpace TANGENT on {nd['name']}"
             acc = gj["accessors"][pr["attributes"]["POSITION"]]
             for k in range(3):
                 mins[k] = min(mins[k], acc["min"][k])

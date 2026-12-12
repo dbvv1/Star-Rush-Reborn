@@ -244,6 +244,7 @@ def finalize_arch_object(name, bm, materials, bevel_width=0.022):
             else:
                 u, v = co.x * scale_uv, co.z * scale_uv
             loop[uv_layer].uv = (u, v)
+    bmesh.ops.triangulate(bm2, faces=bm2.faces)
     bm2.to_mesh(obj.data)
     bm2.free()
 
@@ -553,6 +554,7 @@ def build_architecture_glb():
         export_apply=True,
         export_texcoords=True,
         export_normals=True,
+        export_tangents=True,
         export_materials="EXPORT",
     )
     print(f"Exported s1-architecture.glb: {os.path.getsize(out_glb)} bytes")
@@ -903,6 +905,7 @@ def build_peninsula_and_placements():
         export_apply=True,
         export_texcoords=True,
         export_normals=True,
+        export_tangents=True,
         export_attributes=True,
         export_materials="EXPORT",
     )

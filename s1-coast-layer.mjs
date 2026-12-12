@@ -15,6 +15,15 @@ function cloneGeoMirroredZ(srcGeo) {
     for (let i = 2; i < arr.length; i += 3) arr[i] = -arr[i];
     g.setAttribute('normal', new THREE.BufferAttribute(arr, 3));
   }
+  const tan = g.getAttribute('tangent');
+  if (tan && tan.itemSize === 4) {
+    const arr = Float32Array.from(tan.array);
+    for (let i = 0; i + 3 < arr.length; i += 4) {
+      arr[i + 2] = -arr[i + 2];
+      arr[i + 3] = -arr[i + 3];
+    }
+    g.setAttribute('tangent', new THREE.BufferAttribute(arr, 4));
+  }
   if (g.index) {
     const idx = g.index.array.slice();
     for (let i = 0; i + 2 < idx.length; i += 3) {
@@ -26,7 +35,7 @@ function cloneGeoMirroredZ(srcGeo) {
   } else if (pos) {
     const count = pos.count;
     for (let i = 0; i + 2 < count; i += 3) {
-      for (const attrName of ['position', 'normal', 'uv', 'uv1']) {
+      for (const attrName of ['position', 'normal', 'tangent', 'uv', 'uv1']) {
         const attr = g.getAttribute(attrName);
         if (!attr) continue;
         const isz = attr.itemSize, a = attr.array;
